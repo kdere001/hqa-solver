@@ -1,0 +1,30 @@
+# ── Python ────────────────────────────────
+__pycache__/
+*.pyc
+*.pyo
+
+# Virtual environments
+venv/
+.venv/
+env/
+
+# Jupyter checkpoints
+.ipynb_checkpoints/
+
+# ── Simulation OUTPUTS (regenerated, keep out) ──
+results/
+figures/*.png
+figures/*.mp4
+*.npy
+*.npz
+*.h5
+*.hdf5
+
+# NOTE: the matrix .txt files (A1, A2, M, xi, xiN) are INPUTS the
+# solver needs to run, so they are deliberately NOT ignored here.
+# Only generated data belongs above.
+
+# ── OS / editor junk ──────────────────────
+.DS_Store
+*.swp
+.vscode/
