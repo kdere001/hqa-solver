@@ -2,7 +2,7 @@
 import numpy as np
 from scipy.fft import fft, ifft, fftfreq
 # Load mapping matrices (as in your original code)
-from HQA_V7 import (
+from HQA_v8 import (
     Pool,
     PhysicalParams,
     ComputationalParams,

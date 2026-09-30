@@ -10,7 +10,9 @@ from typing import Callable, Optional, List
 #  ORIGINAL USER VISUALIZATION FUNCTIONS (UNMODIFIED)
 # ============================================================
 
-def wave_drawer(eta, X_s, pool_shape_function, draw_radius, ylims, ax=None):
+def wave_drawer(eta, X_s, pool_shape_function, draw_radius, ylims, ax=None,
+                drops=None, drop_radius=None):
+    """`drops` is a list of per-drop state tuples (x, y, vx, vy, contact, ...)."""
     if ax is None:
         ax = plt.gca()
     ax.plot(X_s, eta, color='blue')
@@ -18,6 +20,12 @@ def wave_drawer(eta, X_s, pool_shape_function, draw_radius, ylims, ax=None):
     ax.plot(X_s, y_bottom, color='black')
     ax.fill_between(X_s, y_bottom, eta, where=(y_bottom < eta),
                     color='lightblue', alpha=0.5)
+    if drops:
+        for d in drops:
+            in_contact = d[4] if len(d) > 4 else False
+            ax.add_patch(plt.Circle(
+                (d[0], d[1]), drop_radius if drop_radius else 0.04,
+                color=('orangered' if in_contact else 'red'), fill=True, zorder=5))
     ax.set_aspect('equal', 'box')
     ax.set_xlim(-draw_radius, draw_radius)
     ax.set_ylim(ylims[0], ylims[1])
@@ -26,12 +34,17 @@ def wave_drawer(eta, X_s, pool_shape_function, draw_radius, ylims, ax=None):
     ax.grid(which='minor', linestyle=':', linewidth=0.4, color='lightgray')
 
 
-def interactive_wave_viewer(surfaces, X_s, pool_shape_function, draw_radius, ylims):
+def interactive_wave_viewer(surfaces, X_s, pool_shape_function, draw_radius, ylims,
+                            drop_states=None, drop_radius=None):
     fig, ax = plt.subplots(figsize=(32, 4))
     idx = 0
     n = len(surfaces)
 
-    wave_drawer(surfaces[0], X_s, pool_shape_function, draw_radius, ylims, ax)
+    def _drops(i):
+        return drop_states[i] if drop_states and i < len(drop_states) else None
+
+    wave_drawer(surfaces[0], X_s, pool_shape_function, draw_radius, ylims, ax,
+                drops=_drops(0), drop_radius=drop_radius)
     ax.set_title(f"Frame {idx}")
 
     def on_key(event):
@@ -44,7 +57,8 @@ def interactive_wave_viewer(surfaces, X_s, pool_shape_function, draw_radius, yli
             return
 
         ax.clear()
-        wave_drawer(surfaces[idx], X_s, pool_shape_function, draw_radius, ylims, ax)
+        wave_drawer(surfaces[idx], X_s, pool_shape_function, draw_radius, ylims, ax,
+                    drops=_drops(idx), drop_radius=drop_radius)
         ax.set_title(f"Frame {idx}")
         fig.canvas.draw_idle()
 
@@ -54,13 +68,15 @@ def interactive_wave_viewer(surfaces, X_s, pool_shape_function, draw_radius, yli
 
 def export_wave_animation(
     filename, surfaces, X_s, pool_shape_function, draw_radius, ylims,
-    interval=100, dpi=150
+    interval=100, dpi=150, drop_states=None, drop_radius=None
 ):
     fig, ax = plt.subplots(figsize=(20, 6))
 
     def update(frame):
         ax.clear()
-        wave_drawer(surfaces[frame], X_s, pool_shape_function, draw_radius, ylims, ax)
+        drops = drop_states[frame] if drop_states and frame < len(drop_states) else None
+        wave_drawer(surfaces[frame], X_s, pool_shape_function, draw_radius, ylims, ax,
+                    drops=drops, drop_radius=drop_radius)
         ax.set_title(f"Frame {frame}")
         return ax,
 
@@ -109,6 +125,69 @@ def NtoD(phi_z, H, L):
     mask = (np.abs(k) != 0)
     out[mask] = F[mask] / (np.abs(k[mask]) * np.tanh(np.abs(k[mask]) * H))
     return np.real(ifft(out))
+
+
+# ============================================================
+# DROPLET PRESSURE KERNEL
+# ============================================================
+
+@dataclass
+class PressureKernel:
+    """
+    The droplet's footprint on the free surface.
+
+    A single periodic Gaussian of width `s` is used for BOTH directions of the
+    coupling: to read the surface under the droplet, and to spread the droplet's
+    reaction force back onto the fluid as a pressure.  Using one array for both
+    makes `read` and `spread` exact discrete adjoints,
+
+        dx * sum_j spread(w, F)_j * f_j  ==  F * read(w, f)
+
+    which is the hypothesis behind the energy identity in the docs.
+
+    `s` is PHYSICAL, not a smoothing knob.  It sets how much fluid the droplet
+    entrains (see `added_mass`), so it should track the droplet radius, with the
+    grid only providing a resolution floor.  Holding s fixed under grid
+    refinement is what makes the model converge.
+    """
+    X_s: np.ndarray
+    L: float
+    dx: float
+    s: float
+
+    def weights(self, x_d: float) -> np.ndarray:
+        """Normalized periodic Gaussian centred on x_d.  sum(w)*dx == 1 exactly."""
+        r = self.X_s - x_d
+        r = r - self.L * np.round(r / self.L)      # minimum image
+        w = np.exp(-0.5 * (r / self.s) ** 2)
+        return w / (w.sum() * self.dx)
+
+    def read(self, w: np.ndarray, f: np.ndarray) -> float:
+        """Footprint-average of a grid field under the droplet."""
+        return self.dx * float(w @ f)
+
+    def spread(self, w: np.ndarray, F: float) -> np.ndarray:
+        """Turn a force per unit transverse length into a pressure field."""
+        return F * w
+
+    def added_mass(self, pool: "Pool", rho: float) -> float:
+        """
+        Fluid inertia (per unit transverse length) seen through this kernel.
+
+        Linearizing the response to P = F*w:  phi_t = -P/rho  and
+        d2(read eta)/dt2 = -(F/rho)*dx*(w . DtoN(w)),  so the kernel behaves as
+        a mass
+
+            m_a = rho / ( dx * (w . DtoN(w)) )
+
+        In deep water this tends to the closed form  m_a -> 2*pi*rho*s^2.
+
+        The droplet therefore does NOT oscillate at sqrt(k/m): the contact
+        oscillator runs on the REDUCED mass  mu = m*m_a/(m + m_a),  giving a
+        contact time  t_c = pi*sqrt(mu/k).
+        """
+        w = self.weights(0.0)
+        return rho / (self.dx * float(w @ pool.dton(w)))
 
 
 # ============================================================
@@ -218,48 +297,6 @@ class InitialConditions:
 
 
 # ============================================================
-# DROP SYSTEM
-# ============================================================
-
-@dataclass
-class Drop:
-    drop_id: int
-    x: float
-    y: float
-    vx: float
-    vy: float
-    radius: float = 0.01
-    contact: bool = False
-
-
-@dataclass
-class DropSystem:
-    drops: List[Drop] = field(default_factory=list)
-    _next_id: int = 0
-
-    def add_drop(self, x, y, vx, vy, radius=0.01):
-        d = Drop(self._next_id, x, y, vx, vy, radius)
-        self.drops.append(d)
-        self._next_id += 1
-        return d
-    
-    def detect_contacts(self, eta, X_s):
-        for d in self.drops:
-            idx = np.argmin(np.abs(X_s - d.x))
-            eta_here = eta[idx]
-            if d.y - d.radius <= eta_here:
-                d.contact = True
-                d.y = eta_here + d.radius
-
-    def update(self, dt, g_t, g_t_1):
-        for d in self.drops:
-            # Leapfrog integration
-            vy_2 = d.vy +(g_t)*dt/2
-            d.y += vy_2 * dt
-            d.vy = vy_2 + (g_t_1)*dt/2
-
-
-# ============================================================
 # WAVE SIMULATION (NO KNOWLEDGE OF RENDERING)
 # ============================================================
 
@@ -281,37 +318,312 @@ class WaveSimulation:
         self.X_s = np.arange(-self.pool.L/2, self.pool.L/2, self.dx)
         self.eta = self.init.eta0.copy()
         self.phi = self.init.phi0.copy()
+        self._phi_z = np.zeros_like(self.eta)
 
-    def step(self, dt):
-        sigma = self.physical.sigma
-        rho = self.physical.rho
-        nu = self.physical.nu
-        g = self.physical.g0
-        gamma = self.physical.gamma
-        Omega = self.physical.Omega
+    # -- gravity in the (shaking) bath frame -------------------------------
+    def g_of_t(self, t=None):
+        """Modulated gravity g0*(1 + gamma*sin(Omega*t)).  The droplet feels the
+        same g(t) the fluid does, because both live in the vibrating bath frame."""
+        p = self.physical
+        if t is None:
+            t = self.t
+        return p.g0 * (1 + p.gamma * np.sin(p.Omega * t))
 
+    # -- the Stormer-Verlet split, exposed -----------------------------------
+    def kick(self, half_dt, pressure=None):
+        """
+        Half-kick of phi at the CURRENT self.t.  Does not advance time.
+
+            phi += half_dt * ( -g(t)*eta + (sigma/rho)*eta_xx + 2*nu*phi_xx
+                               - pressure/rho )
+
+        `pressure` is the droplet reaction P(x) in dyn/cm^2; None means zero.
+        The whole RHS is built from the pre-kick phi, which reproduces the
+        original scheme's use of `phi_half` in the closing viscous term.
+        """
+        p = self.physical
         L = self.pool.L
-        H = self.pool.H
 
-        phi_half = self.phi + dt/2 * (
-            -g*(1+gamma*np.sin(Omega*self.t))*self.eta
-            + sigma/rho * second_derivative(self.eta, L)
-            + 2*nu*second_derivative(self.phi, L)
-        )
+        rhs = (-self.g_of_t() * self.eta
+               + p.sigma / p.rho * second_derivative(self.eta, L)
+               + 2 * p.nu * second_derivative(self.phi, L))
+        if pressure is not None:
+            rhs = rhs - pressure / p.rho
 
-        phi_z = self.pool.dton(phi_half)
+        self.phi = self.phi + half_dt * rhs
 
-        eta_new = self.eta + dt * (phi_z + 2*nu*second_derivative(self.eta, L))
+    def drift(self, dt):
+        """
+        Advance eta by a full step and move time to t + dt.
 
-        phi_new = phi_half + dt/2 * (
-            -g*(1+gamma*np.sin(Omega*(self.t+dt/2)))*eta_new
-            + sigma/rho * second_derivative(eta_new, L)
-            + 2*nu*second_derivative(phi_half, L)
-        )
+        Returns dton(phi), which the caller can reuse to build d(eta)/dt for a
+        contact dashpot without paying for a second DtoN.
+        """
+        p = self.physical
+        L = self.pool.L
 
-        self.eta = eta_new
-        self.phi = phi_new
+        phi_z = self.pool.dton(self.phi)
+        self.eta = self.eta + dt * (phi_z + 2 * p.nu * second_derivative(self.eta, L))
         self.t += dt
+        self._phi_z = phi_z
+        return phi_z
+
+    def eta_dot(self):
+        """d(eta)/dt from the most recent drift (needs `drift` to have run)."""
+        return self._phi_z + 2 * self.physical.nu * second_derivative(self.eta, self.pool.L)
+
+    def step(self, dt, pressure_begin=None, pressure_end=None):
+        """
+        One Stormer-Verlet step.  `wave.step(dt)` is the original, unforced
+        behaviour; the two pressure arguments are the droplet reaction evaluated
+        at t and at t+dt respectively.
+        """
+        self.kick(dt / 2, pressure_begin)
+        self.drift(dt)
+        self.kick(dt / 2, pressure_end)
+
+    def fork(self):
+        """
+        A droplet-free copy of this wave state -- the 'ghost surface'.
+
+        `pool` and `physical` are shared BY REFERENCE on purpose: for a mapped
+        pool the conversion matrices are ~4 MB each and a deepcopy per impact
+        would be ruinous.  Sharing is safe because nothing in `Pool` mutates
+        during stepping (its only mutable field, `_k_can`, is an idempotent
+        cache).  Only (eta, phi, t) are actually copied.
+        """
+        ghost = WaveSimulation(
+            pool=self.pool, physical=self.physical, N=self.N,
+            init=InitialConditions(self.eta.copy(), self.phi.copy()),
+        )
+        ghost.t = self.t
+        return ghost
+
+    def energy(self):
+        """
+        Wave energy per unit transverse length (erg/cm), matching Test 5 of
+        HQA_Sanity_Checks.ipynb:
+
+            E = 1/2 rho int phi*phi_z + 1/2 rho g int eta^2 + 1/2 sigma int eta_x^2
+        """
+        p = self.physical
+        L = self.pool.L
+        dx = self.dx
+        ke = 0.5 * p.rho * dx * float(self.phi @ self.pool.dton(self.phi))
+        pe_g = 0.5 * p.rho * self.g_of_t() * dx * float(self.eta @ self.eta)
+        eta_x = spectral_derivative(self.eta, L)
+        pe_s = 0.5 * p.sigma * dx * float(eta_x @ eta_x)
+        return {"ke": ke, "pe_g": pe_g, "pe_sigma": pe_s, "total": ke + pe_g + pe_s}
+
+
+# ============================================================
+# DROP SYSTEM
+# ============================================================
+
+@dataclass
+class Drop:
+    """
+    One droplet.  The geometry is 2D (x, z), so this is really an infinite
+    cylinder and EVERY quantity below is per unit transverse length:
+
+        mass  m   [g/cm]        force F_N [dyn/cm = g/s^2]
+        k         [g/(s^2 cm)]  c         [g/(s cm)]
+
+    which is what makes  P = F_N / width  come out in dyn/cm^2.
+    """
+    drop_id: int
+    x: float
+    y: float
+    vx: float
+    vy: float
+    radius: float = 0.04
+    density: float = 0.95
+
+    # --- per-step cached contact state (written by DropSystem.update_forces) ---
+    contact: bool = False
+    F_N: float = 0.0       # normal force per unit length, dyn/cm
+    slope: float = 0.0     # d(eta)/dx read under the droplet
+    delta: float = 0.0     # penetration, cm
+    e_read: float = 0.0    # kernel-averaged surface height under the droplet, cm
+
+    @property
+    def mass(self) -> float:
+        """Mass per unit transverse length, g/cm."""
+        return self.density * np.pi * self.radius ** 2
+
+
+@dataclass
+class ContactModel:
+    """
+    Linear spring (+ optional dashpot) contact law.
+
+        F_N = max( k*delta + c*d(delta)/dt , 0 )
+
+    `mode` selects what surface the droplet measures itself against:
+
+      "ghost"  the droplet-free fork made at impact.  This is the physically
+               motivated choice -- the droplet does not chase its own dimple --
+               but the surface it READS is then not the surface it PUSHES on, so
+               the discrete read/spread adjointness is broken and the contact
+               INJECTS energy.  See the module docs and `Simulation.energy()`.
+
+      "real"   the actual surface.  Read and spread are exact adjoints, so the
+               energy budget closes to integrator error.
+    """
+    k: float                              # spring, g/(s^2 cm)
+    c: float = 0.0                        # dashpot, g/(s cm)
+    mode: str = "ghost"                   # "ghost" | "real"
+    kernel_sigma: Optional[float] = None  # cm; None -> max(radius, 1.5*dx)
+
+    @staticmethod
+    def from_contact_time(t_c, mass, added_mass, c=0.0, mode="ghost",
+                          kernel_sigma=None) -> "ContactModel":
+        """
+        Build the model from a target contact time.
+
+        Uses the REDUCED mass mu = m*m_a/(m+m_a), because the contact oscillator
+        runs against the entrained fluid as well as the droplet:
+
+            t_c = pi*sqrt(mu/k)   =>   k = mu*(pi/t_c)^2
+
+        Deriving k from the bare m instead makes the spring too stiff by a
+        factor m/mu (about 1.5x on the default flat pool).
+        """
+        mu = mass * added_mass / (mass + added_mass)
+        return ContactModel(k=mu * (np.pi / t_c) ** 2, c=c, mode=mode,
+                            kernel_sigma=kernel_sigma)
+
+
+@dataclass
+class DropSystem:
+    """
+    Single-droplet dynamics coupled to the wave field.
+
+    Multi-droplet is not architecturally precluded -- `update_forces` already
+    sums each droplet's pressure onto one grid field -- but the ghost is the
+    piece that would need thought: one SHARED ghost omitting all droplet
+    pressures generalizes at O(1) wave solves, whereas a ghost per droplet
+    would cost O(n).
+    """
+    drops: List[Drop] = field(default_factory=list)
+    model: Optional[ContactModel] = None
+    kernel: Optional[PressureKernel] = None
+
+    ghost: Optional["WaveSimulation"] = None   # live only during an impact
+    pressure: Optional[np.ndarray] = None      # current P(x) on the grid
+    added_mass: float = 0.0
+
+    _next_id: int = 0
+
+    def add_drop(self, x, y, vx, vy, radius=0.04, density=0.95):
+        d = Drop(self._next_id, x, y, vx, vy, radius=radius, density=density)
+        self.drops.append(d)
+        self._next_id += 1
+        return d
+
+    # -- setup ---------------------------------------------------------------
+    def bind(self, wave: "WaveSimulation"):
+        """
+        Build the kernel against this wave's grid and report the added mass.
+        Must be called once before stepping.
+        """
+        if not self.drops:
+            return
+        if self.model is None:
+            raise ValueError("DropSystem.model must be set before bind()")
+
+        R = self.drops[0].radius
+        s = self.model.kernel_sigma
+        if s is None:
+            # physics sets the width (droplet footprint); the grid only floors it
+            s = max(R, 1.5 * wave.dx)
+        self.kernel = PressureKernel(X_s=wave.X_s, L=wave.pool.L, dx=wave.dx, s=s)
+        self.added_mass = self.kernel.added_mass(wave.pool, wave.physical.rho)
+        self.pressure = None
+
+    def reduced_mass(self, d: Drop) -> float:
+        m, ma = d.mass, self.added_mass
+        return m * ma / (m + ma)
+
+    # -- the four calls the orchestrator makes, in step order ----------------
+    def kick(self, half_dt, g_t):
+        """Velocity half-kick.  Forces are the ones cached by update_forces."""
+        for d in self.drops:
+            m = d.mass
+            d.vx += half_dt * (-d.F_N * d.slope / m)
+            d.vy += half_dt * (-g_t + d.F_N / m)
+
+    def drift(self, dt):
+        for d in self.drops:
+            d.x += dt * d.vx
+            d.y += dt * d.vy
+
+    def update_forces(self, wave: "WaveSimulation"):
+        """
+        The single force evaluation of the step, at the NEW time.
+
+        Reads the reference surface through the kernel, forms the spring force,
+        and spreads it back as a pressure using the SAME kernel weights.
+        """
+        if not self.drops:
+            self.pressure = None
+            return
+
+        ref = self.ghost if self.ghost is not None else wave
+        S = ref.eta
+        S_x = spectral_derivative(S, wave.pool.L)
+
+        P = np.zeros_like(wave.eta)
+        any_force = False
+
+        for d in self.drops:
+            # wrap the droplet back into the periodic box
+            L = wave.pool.L
+            d.x = (d.x + L / 2) % L - L / 2
+
+            w = self.kernel.weights(d.x)
+            d.e_read = self.kernel.read(w, S)
+            d.slope = self.kernel.read(w, S_x)
+            d.delta = d.e_read - (d.y - d.radius)
+
+            if d.delta > 0.0:
+                # d(delta)/dt: surface rise under the drop (advected) minus drop fall
+                e_dot = self.kernel.read(w, ref.eta_dot()) + d.vx * d.slope
+                F = self.model.k * d.delta + self.model.c * (e_dot - d.vy)
+                d.F_N = max(F, 0.0)          # a dashpot must never pull the drop back
+                d.contact = True
+            else:
+                d.F_N = 0.0
+                d.contact = False
+
+            if d.F_N > 0.0:
+                P += self.kernel.spread(w, d.F_N)
+                any_force = True
+
+        self.pressure = P if any_force else None
+
+    def manage_ghost(self, wave: "WaveSimulation"):
+        """Fork the ghost at impact, drop it at release."""
+        if self.model.mode != "ghost":
+            return
+        in_contact = any(d.contact for d in self.drops)
+        if in_contact and self.ghost is None:
+            # forked from a fully formed state at t+dt, where ghost.eta == wave.eta,
+            # so delta is continuous across the fork
+            self.ghost = wave.fork()
+        elif not in_contact and self.ghost is not None:
+            self.ghost = None
+
+    # -- diagnostics ---------------------------------------------------------
+    def energy(self, g_t):
+        """Droplet kinetic + gravitational + spring energy, per unit length."""
+        ke = pe = sp = 0.0
+        for d in self.drops:
+            ke += 0.5 * d.mass * (d.vx ** 2 + d.vy ** 2)
+            pe += d.mass * g_t * d.y
+            if d.contact:
+                sp += 0.5 * self.model.k * d.delta ** 2
+        return {"ke": ke, "pe_g": pe, "spring": sp, "total": ke + pe + sp}
 
 
 # ============================================================
@@ -325,6 +637,9 @@ class SimulationResult:
     drop_states: List[List[tuple]]
     X_s: np.ndarray
     pool_bottom_function: Callable[[np.ndarray], np.ndarray]
+    energies: Optional[np.ndarray] = None
+    volumes: Optional[np.ndarray] = None
+    drop_radius: Optional[float] = None
 
 
 # ============================================================
@@ -346,20 +661,68 @@ class Simulation:
         self.T = self.comp.T
 
     def step(self):
-        w = self.wave
-        phys = self.wave.physical
-        g_t = phys.g0 * (1 + phys.gamma * np.sin(phys.Omega * w.t))
-        g_t_1 = phys.g0 * (1 + phys.gamma * np.sin(phys.Omega * (w.t + self.dt)))
+        """
+        One coupled step: velocity-Verlet on the droplet interleaved with
+        Stormer-Verlet on the wave, second order throughout.
 
-        self.wave.step(self.dt)
-        self.drops.update(self.dt, g_t, g_t_1)
-        self.drops.detect_contacts(self.wave.eta, self.wave.X_s)
+            1. half-kick both, using the force cached at t
+            2. drift both to t+dt
+            3. advance the ghost to t+dt   (it never feels the droplet)
+            4. ONE force evaluation at t+dt
+            5. half-kick both with the new force
+            6. fork / drop the ghost
+
+        Step 3 is what makes this explicit.  Because the ghost is independent of
+        the droplet, eta_ghost(t+dt) -- and hence F_N(t+dt) -- is known before
+        the wave's closing kick needs it.  Reading delta off the real surface
+        instead makes the coupling implicit, which is why "real" mode is one
+        order less tidy (it reads the already-drifted eta, which is fine, but
+        the closing kick then sees a pressure built from a half-updated state).
+        """
+        w, d, dt = self.wave, self.drops, self.dt
+
+        if not d.drops:
+            w.step(dt)                      # exact legacy path, bit-identical
+            if self.renderer:
+                self.renderer.draw_live(w, d)
+            return
+
+        g_n = w.g_of_t()
+
+        w.kick(dt / 2, d.pressure)          # 1
+        d.kick(dt / 2, g_n)
+
+        w.drift(dt)                         # 2   w.t -> t + dt
+        d.drift(dt)
+
+        if d.ghost is not None:             # 3
+            d.ghost.step(dt)
+
+        d.update_forces(w)                  # 4
+
+        g_n1 = w.g_of_t()                   # w.t is now t + dt
+        w.kick(dt / 2, d.pressure)          # 5
+        d.kick(dt / 2, g_n1)
+
+        d.manage_ghost(w)                   # 6
 
         if self.renderer:
-            self.renderer.draw_live(self.wave, self.drops)
+            self.renderer.draw_live(w, d)
+
+    def energy(self):
+        """Total energy per unit transverse length: wave + droplet + spring."""
+        e_w = self.wave.energy()
+        e_d = self.drops.energy(self.wave.g_of_t())
+        return {"wave": e_w["total"], "drop": e_d["total"],
+                "total": e_w["total"] + e_d["total"]}
 
     def run(self) -> SimulationResult:
         n_total = int(self.T / self.dt)
+
+        # bind the kernel and prime the force cache so the very first half-kick
+        # sees a force consistent with the initial state
+        self.drops.bind(self.wave)
+        self.drops.update_forces(self.wave)
 
         # Determine the indices where we save the solution (0, save_every, ...)
         save_indices = np.arange(0, n_total, self.comp.save_every)
@@ -367,6 +730,8 @@ class Simulation:
 
         surfaces = np.zeros((n_saves, self.wave.N))
         times = np.zeros(n_saves)
+        energies = np.zeros(n_saves)
+        volumes = np.zeros(n_saves)
         drop_states = []
 
         save_i = 0   # location in save_indices
@@ -378,9 +743,11 @@ class Simulation:
                 surfaces[save_i] = self.wave.eta.copy()
                 times[save_i] = self.wave.t
                 drop_states.append([
-                    (d.x, d.y, d.vx, d.vy, d.contact) 
+                    (d.x, d.y, d.vx, d.vy, d.contact, d.delta, d.F_N)
                     for d in self.drops.drops
                 ])
+                energies[save_i] = self.energy()["total"]
+                volumes[save_i] = float(self.wave.eta.mean())
                 save_i += 1
 
         return SimulationResult(
@@ -388,7 +755,10 @@ class Simulation:
             times=times,
             drop_states=drop_states,
             X_s=self.wave.X_s.copy(),
-            pool_bottom_function=self.wave.pool.bottom_function
+            pool_bottom_function=self.wave.pool.bottom_function,
+            energies=energies,
+            volumes=volumes,
+            drop_radius=(self.drops.drops[0].radius if self.drops.drops else None),
         )
 
 
@@ -413,8 +783,9 @@ class Renderer:
             self.draw_radius, self.ylims, ax=ax
         )
         for d in drops.drops:
-            ax.add_patch(plt.Circle((d.x, d.y), d.radius,
-                                   color='red', fill=True))
+            ax.add_patch(plt.Circle((d.x, d.y), d.radius, zorder=5,
+                                    color=('orangered' if d.contact else 'red'),
+                                    fill=True))
         ax.set_title(f"t={wave.t:.4f}")
         plt.pause(0.001)
 
@@ -428,7 +799,9 @@ class Renderer:
         interactive_wave_viewer(
             result.surfaces, result.X_s,
             result.pool_bottom_function,
-            draw_radius, ylims
+            draw_radius, ylims,
+            drop_states=result.drop_states,
+            drop_radius=result.drop_radius,
         )
 
     def export_animation(self, result: SimulationResult,
@@ -444,7 +817,9 @@ class Renderer:
         export_wave_animation(
             filename, result.surfaces, result.X_s,
             result.pool_bottom_function, draw_radius, ylims,
-            interval=interval, dpi=150
+            interval=interval, dpi=150,
+            drop_states=result.drop_states,
+            drop_radius=result.drop_radius,
         )
 
 
