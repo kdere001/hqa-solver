@@ -20,7 +20,7 @@ from HQA_v8 import (
 )
 
 # --- knobs ----------------------------------------------------------------
-CONTACT_MODE = "real"       # "ghost" | "real"
+CONTACT_MODE = "hybrid"     # "hybrid" | "real" | "ghost"  (see README)
 CONTACT_TIME = 3e-3         # s; sets the spring constant
 DASHPOT      = 0.0          # g/(s cm); 0 = perfectly elastic spring
 DROP_H0      = 0.10         # cm; release height above the undisturbed surface

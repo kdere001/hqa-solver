@@ -183,22 +183,64 @@ buys you.
 Release height is not delicate — from 200 µm to 2 mm the peak normal force stays
 in the 10–18 `mg` range and penetration under 1 grid cell.
 
-### Ghost vs real contact — a warning
+### Contact modes: which surface the droplet measures itself against
 
-`ContactModel.mode` chooses the surface the droplet measures itself against:
+`ContactModel.mode` picks the reference surface for the penetration `delta` and
+for the slope that drives the horizontal force. The three choices are genuinely
+different physics, not numerical variants.
 
-- `"real"` — the actual surface. Read and spread are adjoint, and the energy
-  budget closes: measured drift is `1e-4` of the impact kinetic energy over 32
-  bounces.
-- `"ghost"` — a droplet-free fork made at each impact, so the droplet does not
-  chase its own dimple. Physically motivated, but the surface it *reads* is no
-  longer the surface it *pushes*, and each impact **injects** about `4m/m_a`
-  times the impact kinetic energy. Measured: `+1.77` per bounce against a
-  predicted `1.89`, growing without bound (`+39x` over 0.25 s). The droplet
-  bounces higher every time.
+| mode | depth from | slope from | energy | self-drag |
+|---|---|---|---|---|
+| `"real"` | actual surface | actual surface | closes | **present, and it dominates** |
+| `"ghost"` | droplet-free fork | droplet-free fork | **injects ~4m/m_a per impact** | absent |
+| **`"hybrid"`** (default) | actual surface | droplet-free fork | closes | absent |
 
-Ghost mode is kept because it is the physically motivated reading and is worth
-studying, but it is **not** energy-neutral; use `"real"` for anything
-quantitative until the leak is addressed.
+**`"real"` uses no ghost at all.** `manage_ghost` returns immediately, so the
+droplet reads `delta` and the slope off the surface it is currently denting — it
+sits in its own crater. Vertically that is the mechanically consistent choice:
+droplet, spring and entrained fluid form a two-mass oscillator, which is what
+gives the verified `t_c = pi*sqrt(mu/k)`, and read and spread stay adjoint so
+energy closes.
+
+Horizontally it is not. The crater lags behind a moving droplet, so the droplet
+is permanently climbing backwards out of its own hole. Measured on the walking
+case (1 mm release, `vx0 = 3`, 1 s):
+
+| | |
+|---|---|
+| crater depth under the droplet | up to 96 µm |
+| self-dimple share of *instantaneous* slope | 10% |
+| self-dimple share of **net horizontal impulse** | **89%** |
+
+The ambient wave's slope is larger but oscillates in sign and cancels; the
+self-dimple's is small but systematic, so it is what survives the integral.
+
+**`"ghost"`** removes that, but reading `delta` off a surface the droplet is not
+pushing on breaks read/spread adjointness: the droplet rebounds as if off a
+rigid wall while the fluid separately absorbs the impulse, injecting about
+`4m/m_a` = 1.9 times the impact kinetic energy per bounce, without bound.
+
+**`"hybrid"`** takes each from the side that behaves — depth from the real
+surface (the term that broke the energy balance), slope from the ghost (the term
+that carried the self-drag). Measured, still bath, `nu = 0.02`:
+
+| mode | `dE`/KE_impact | `vx`: 3.0 → 0.25 s → 0.5 s → 1.0 s | net drift |
+|---|---|---|---|
+| `real` | −0.994 | 1.91 → 1.89 → 1.43 | +1.96 cm |
+| `hybrid` | −0.994 | 3.31 → 4.50 → 6.14 | +4.53 cm |
+| `ghost` | **+3.788** | 1.44 → −11.0 → −13.0 | −1.60 cm |
+
+(−0.994 is viscous dissipation at `nu = 0.02`, not a leak; `real` and `hybrid`
+agree to three decimals, so hybrid does not reintroduce the energy problem.)
+
+With the self-drag gone the droplet **accelerates** — the pilot wave propels it,
+which is the walker mechanism. Converged: at `gamma/gamma_F` = 0.70 and 0.80,
+`N = 512` and halved `dt` reproduce `vx(1 s)` to 6.13 / 6.15 / 6.15 and 84
+bounces in every case.
+
+It accelerates without bound because there is **no air drag** in the model. A
+real walker balances wave propulsion against air drag and wave drag to reach a
+terminal speed. Adding `-C_drag*vx` to the horizontal equation is the obvious
+next step and is what would make the walking speed meaningful.
 
 ## Running
