@@ -23,7 +23,8 @@ from HQA_v8 import (
 CONTACT_MODE = "real"       # "ghost" | "real"
 CONTACT_TIME = 3e-3         # s; sets the spring constant
 DASHPOT      = 0.0          # g/(s cm); 0 = perfectly elastic spring
-DROP_H0      = 0.02         # cm; release height above the undisturbed surface
+DROP_H0      = 0.10         # cm; release height above the undisturbed surface
+DROP_VX0     = 3.0          # cm/s; initial horizontal velocity
 
 # --- bath shaking ---------------------------------------------------------
 # A droplet on a STILL bath damps out: it hands ~87% of its kinetic energy to
@@ -36,7 +37,9 @@ DROP_H0      = 0.02         # cm; release height above the undisturbed surface
 # so nothing patterns spontaneously, but the standing wave the droplet builds
 # with its own impacts survives -- and the closer to 1, the longer it survives.
 # That is the walker regime.  Set SHAKE_RATIO = 0 for a still bath.
-SHAKE_RATIO  = 0.90
+# 0.80 is converged (N=256 vs 512 and dt halved agree to 3 digits over 1 s);
+# 0.90 is NOT -- there the dynamics are chaotic and dt-sensitive.
+SHAKE_RATIO  = 0.80
 DRIVE_HZ     = 80.0
 VISCOSITY    = 0.02         # needed: at nu=0 the Faraday threshold is zero
 
@@ -49,7 +52,7 @@ phys = PhysicalParams(sigma=70.0, rho=1.0, nu=VISCOSITY, g0=981.0,
                       gamma=0.0, Omega=2 * np.pi * DRIVE_HZ)
 
 # --- 3. computational parameters ------------------------------------------
-comp = ComputationalParams(N=256, T=0.8 if SHAKE_RATIO else 0.25,
+comp = ComputationalParams(N=256, T=1.0 if SHAKE_RATIO else 0.25,
                            save_every=20, dt_factor=1e-3)
 
 dx = L_flat / comp.N
@@ -85,7 +88,7 @@ mu = m * m_a / (m + m_a)
 model = ContactModel.from_contact_time(CONTACT_TIME, m, m_a,
                                        c=DASHPOT, mode=CONTACT_MODE)
 drops = DropSystem(model=model)
-drops.add_drop(x=0.0, y=R + DROP_H0, vx=0.0, vy=0.0, radius=R, density=RHO_D)
+drops.add_drop(x=0.0, y=R + DROP_H0, vx=DROP_VX0, vy=0.0, radius=R, density=RHO_D)
 
 print(f"kernel width s = {s_kernel:.4f} cm ({s_kernel/dx:.2f} dx)")
 print(f"m = {m:.4e} g/cm   m_added = {m_a:.4e} ({m_a/m:.2f} m)   mu = {mu:.4e}")
@@ -94,6 +97,7 @@ print(f"static compression m*g/k = {m*phys.g0/model.k:.3e} cm "
       f"({m*phys.g0/model.k/dx:.3f} dx)")
 print(f"steps per contact ~ {CONTACT_TIME/(comp.dt_factor*dx):.0f}")
 print(f"contact mode = {CONTACT_MODE}")
+print(f"released {DROP_H0*1e4:.0f} um up with vx = {DROP_VX0:g} cm/s")
 
 # --- 6. run ---------------------------------------------------------------
 sim = Simulation(wave=wave, drops=drops, comp=comp, renderer=None)

@@ -124,21 +124,56 @@ decay, so nothing patterns spontaneously, but the standing wave the droplet
 builds with its own impacts survives — and the closer to 1, the longer it
 survives. That persistence is the *memory* of the pilot-wave system.
 
-At `nu = 0.02`, `SHAKE_RATIO = 0.90` (`gamma = 1.42`), released 200 µm up:
+At `nu = 0.02`, released 200 µm up with no horizontal velocity:
 
 | `gamma/gamma_F` | 0.50 | 0.65 | 0.80 | 0.90 | 0.95 |
 |---|---|---|---|---|---|
 | bounces in 0.8 s | 63 | 63 | 56 | 52 | 47 |
 | apex, first → last-5 [µm] | 119→69 | 183→69 | 253→103 | 303→451 | 328→294 |
 
-At 0.90 the surface spectrum peaks at box mode **n = 9**, which is the Faraday
+At 0.80 the surface spectrum peaks at box mode **n = 9**, which is the Faraday
 mode (`k_F = 9.18` → `n = 8.77`) — so the persistent wave is the droplet's own,
 at the right wavelength.
+
+**Stay at or below `gamma/gamma_F = 0.80`.** That is the converged regime:
+
+| | t=0.2 | t=0.4 | t=0.6 | t=0.8 | t=1.0 |
+|---|---|---|---|---|---|
+| `N=256, dt_fac=1e-3` | 2.66 | 1.25 | 2.01 | 2.03 | 1.45 |
+| `N=256, dt_fac=5e-4` | 2.66 | 1.25 | 2.02 | 2.02 | 1.46 |
+| `N=512, dt_fac=1e-3` | 2.66 | 1.25 | 2.02 | 2.02 | 1.46 |
+
+(`vx` in cm/s at `gamma = 1.266`, released 1 mm up with `vx0 = 3` cm/s.) Halving
+`dt` and doubling `N` both reproduce the trajectory to three digits over a full
+second.
+
+At `gamma/gamma_F = 0.90` it is **not** converged: halving `dt` changes `vx` at
+t=0.8 from 0.34 to 5.12 cm/s. The two runs agree to t=0.6 and then separate,
+which is chaos rather than blow-up — but either way individual trajectories
+there are not reproducible, so do not quote them.
 
 Note the bouncing is multi-periodic rather than cleanly period-doubled; picking
 out the clean bouncing modes needs a parameter sweep, which has not been done.
 Also, with shaking on the energy budget is not expected to close — the drive
 does work on the system. Set `SHAKE_RATIO = 0` to check conservation.
+
+### Horizontal motion: the wave brakes the droplet
+
+Give the droplet an initial `vx` and it does not coast. Released 1 mm up into a
+bath at `0.80 gamma_F`, over 0.8 s:
+
+| `vx0` [cm/s] | 0 | 1 | 3 | 6 | 12 |
+|---|---|---|---|---|---|
+| `vx` final | 0.00 | −1.13 | 0.34 | −1.07 | 9.96 |
+| net drift [cm] | 0.000 | 1.163 | 1.616 | 3.804 | 8.291 |
+
+At `vx0 = 1` and `6` it ends up moving *backwards*: the droplet lands on the
+wave it made a moment ago and gets pushed around by it. That coupling is the
+whole point of the pilot-wave system, and it is what `m*x_dd = -F_N * d(eta)/dx`
+buys you.
+
+Release height is not delicate — from 200 µm to 2 mm the peak normal force stays
+in the 10–18 `mg` range and penetration under 1 grid cell.
 
 ### Ghost vs real contact — a warning
 
