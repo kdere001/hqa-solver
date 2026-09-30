@@ -467,16 +467,29 @@ class ContactModel:
                the discrete read/spread adjointness is broken and the contact
                INJECTS energy.  See the module docs and `Simulation.energy()`.
 
-      "real"   the actual surface.  Read and spread are exact adjoints, so the
-               energy budget closes to integrator error.
+      "real"   the actual surface, with NO ghost at all.  Read and spread are
+               exact adjoints, so the energy budget closes to integrator error.
+               But the droplet then sits in the crater it is digging, and that
+               crater lags behind a moving droplet -- so the droplet is always
+               climbing backwards out of its own hole.  Measured on the walking
+               case, that self-drag is 89% of the NET horizontal impulse, even
+               though it is only ~10% of the instantaneous slope (the ambient
+               wave's slope is bigger but oscillates in sign and cancels).  Use
+               this for vertical physics and energy checks, not for walking.
+
+      "hybrid" depth from the REAL surface, slope from the GHOST.  The depth
+               term is what broke the energy balance in "ghost" mode, and the
+               slope term is what carries the self-drag in "real" mode, so
+               taking each from the side that behaves is the useful default for
+               horizontal dynamics.
     """
     k: float                              # spring, g/(s^2 cm)
     c: float = 0.0                        # dashpot, g/(s cm)
-    mode: str = "ghost"                   # "ghost" | "real"
+    mode: str = "hybrid"                  # "ghost" | "real" | "hybrid"
     kernel_sigma: Optional[float] = None  # cm; None -> max(radius, 1.5*dx)
 
     @staticmethod
-    def from_contact_time(t_c, mass, added_mass, c=0.0, mode="ghost",
+    def from_contact_time(t_c, mass, added_mass, c=0.0, mode="hybrid",
                           kernel_sigma=None) -> "ContactModel":
         """
         Build the model from a target contact time.
@@ -569,9 +582,16 @@ class DropSystem:
             self.pressure = None
             return
 
-        ref = self.ghost if self.ghost is not None else wave
-        S = ref.eta
-        S_x = spectral_derivative(S, wave.pool.L)
+        # Which surface supplies the DEPTH, and which supplies the SLOPE.
+        #   ghost  : both from the droplet-free fork  (injects energy)
+        #   real   : both from the actual surface     (adds self-drag)
+        #   hybrid : depth from real, slope from ghost
+        mode = self.model.mode
+        g = self.ghost
+        depth_ref = wave if (mode in ("real", "hybrid") or g is None) else g
+        slope_ref = wave if (mode == "real" or g is None) else g
+        S = depth_ref.eta
+        S_x = spectral_derivative(slope_ref.eta, wave.pool.L)
 
         P = np.zeros_like(wave.eta)
         any_force = False
@@ -588,7 +608,7 @@ class DropSystem:
 
             if d.delta > 0.0:
                 # d(delta)/dt: surface rise under the drop (advected) minus drop fall
-                e_dot = self.kernel.read(w, ref.eta_dot()) + d.vx * d.slope
+                e_dot = self.kernel.read(w, depth_ref.eta_dot()) + d.vx * d.slope
                 F = self.model.k * d.delta + self.model.c * (e_dot - d.vy)
                 d.F_N = max(F, 0.0)          # a dashpot must never pull the drop back
                 d.contact = True
@@ -604,8 +624,8 @@ class DropSystem:
 
     def manage_ghost(self, wave: "WaveSimulation"):
         """Fork the ghost at impact, drop it at release."""
-        if self.model.mode != "ghost":
-            return
+        if self.model.mode == "real":
+            return          # "real" never forks a ghost at all
         in_contact = any(d.contact for d in self.drops)
         if in_contact and self.ghost is None:
             # forked from a fully formed state at t+dt, where ghost.eta == wave.eta,

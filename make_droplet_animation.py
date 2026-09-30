@@ -30,7 +30,7 @@ from HQA_v8 import (PhysicalParams, ComputationalParams, InitialConditions,
                     Simulation, create_flat_pool, faraday_threshold)
 
 p = argparse.ArgumentParser()
-p.add_argument("--mode", default="real", choices=["real", "ghost"])
+p.add_argument("--mode", default="hybrid", choices=["hybrid", "real", "ghost"])
 p.add_argument("--shake", type=float, default=0.80,
                help="gamma / gamma_Faraday. Below 1 the bath's free waves decay "
                     "but the droplet's own wave survives. 0 = still bath.")
