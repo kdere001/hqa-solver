@@ -26,21 +26,29 @@ from matplotlib import animation
 
 from HQA_v8 import (PhysicalParams, ComputationalParams, InitialConditions,
                     WaveSimulation, DropSystem, ContactModel, PressureKernel,
-                    Simulation, create_flat_pool)
+                    Simulation, create_flat_pool, faraday_threshold)
 
 p = argparse.ArgumentParser()
 p.add_argument("--mode", default="real", choices=["real", "ghost"])
+p.add_argument("--shake", type=float, default=0.90,
+               help="gamma / gamma_Faraday. Below 1 the bath's free waves decay "
+                    "but the droplet's own wave survives. 0 = still bath.")
+p.add_argument("--drive-hz", type=float, default=80.0)
+p.add_argument("--nu", type=float, default=0.02)
 p.add_argument("--out", default=None,
                help="output file; defaults to figures/droplet_bounce_<mode>.mp4")
-p.add_argument("--T", type=float, default=0.15)
+p.add_argument("--T", type=float, default=None)
 p.add_argument("--fps", type=int, default=30)
 p.add_argument("--save-every", type=int, default=12)
 args = p.parse_args()
 
+if args.T is None:
+    args.T = 0.8 if args.shake else 0.15
 if args.out is None:
     # generated media lives in figures/, which .gitignore already keeps out
     os.makedirs("figures", exist_ok=True)
-    args.out = f"figures/droplet_bounce_{args.mode}.mp4"
+    tag = f"shaken{args.shake:g}" if args.shake else "still"
+    args.out = f"figures/droplet_bounce_{args.mode}_{tag}.mp4"
 else:
     d = os.path.dirname(args.out)
     if d:
@@ -53,9 +61,15 @@ R, RHO_D = 0.04, 0.95
 m = RHO_D * np.pi * R ** 2
 
 X = np.arange(-L / 2, L / 2, dx)
-phys = PhysicalParams(sigma=70.0, rho=1.0, nu=0.0, g0=981.0,
-                      gamma=0.0, Omega=2 * np.pi * 80)
+nu = args.nu if args.shake else 0.0
+phys = PhysicalParams(sigma=70.0, rho=1.0, nu=nu, g0=981.0,
+                      gamma=0.0, Omega=2 * np.pi * args.drive_hz)
 pool = create_flat_pool(L, H)
+if args.shake:
+    gamma_F = faraday_threshold(pool, phys, N, 1e-3 * dx)
+    phys.gamma = args.shake * gamma_F
+    print(f"Faraday threshold {gamma_F:.3f}; running at gamma={phys.gamma:.3f} "
+          f"({args.shake:.2f}x, subcritical)")
 m_a = PressureKernel(X, L, dx, max(R, 1.5 * dx)).added_mass(pool, phys.rho)
 
 wave = WaveSimulation(pool=pool, physical=phys, N=N,
@@ -119,9 +133,11 @@ ax3b.tick_params(axis="y", labelcolor="tab:orange")
 cursor = ax3.axvline(t_ms[0], color="k", lw=1.2)
 ax3.set_xlim(t_ms[0], t_ms[-1])
 
-fig.suptitle(f"Bouncing droplet — contact mode '{args.mode}'   "
-             f"(spring k={drops.model.k:.0f} g/s²cm, "
-             f"{slowdown:.0f}× slow motion)", fontsize=12)
+shake_txt = (f"bath shaken at {phys.gamma:.2f}g, {args.shake:.2f}× Faraday "
+             f"threshold (subcritical)" if args.shake else "still bath")
+fig.suptitle(f"Bouncing droplet — {shake_txt}\n"
+             f"contact mode '{args.mode}', k={drops.model.k:.0f} g/s²cm, "
+             f"{slowdown:.0f}× slow motion", fontsize=11)
 
 
 def update(i):
