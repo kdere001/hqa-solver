@@ -24,6 +24,7 @@ confirmed feasible. Progress notes: `sc_stripmap_progress.md`.
 | `HQA_runner_8_flat.py` | Runner for the flat-pool case (no droplet) |
 | `HQA_runner_8_drop.py` | Single droplet on a flat pool |
 | `test_droplet.py` | Validation ladder for the droplet contact model |
+| `make_droplet_animation.py` | Renders a bouncing-droplet animation to `figures/` |
 | `HQA_Sanity_Checks.ipynb` | Validation / sanity checks |
 | `sc_stripmap.py` | Schwarz–Christoffel strip-map work (in progress) |
 | `SC_Mapping_Validation.ipynb` | Validating the SC mapping |
@@ -63,6 +64,19 @@ refinement.
 That model is accurate while the contact is shorter than the time waves need to
 leave the footprint, `s/c_min ≈ 1.75 ms`: measured contact times match to 1–3%
 at `t_c ≤ 1 ms` and drift to ~7% by 3 ms, where radiation takes over.
+
+### Animation
+
+```
+python make_droplet_animation.py --mode real     # physical bounce
+python make_droplet_animation.py --mode ghost    # the runaway, for contrast
+```
+
+Writes to `figures/`, which `.gitignore` keeps out of the repo. Three panels:
+the near field at true aspect ratio (the bounce and the contact dimple), the
+full domain with the vertical scale exaggerated (the radiated wave train), and
+time traces of south-pole height and normal force. The droplet radius is ~5x the
+wave amplitude, which is why the two spatial views use different scalings.
 
 ### Ghost vs real contact — a warning
 
