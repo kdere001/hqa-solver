@@ -68,8 +68,9 @@ at `t_c ≤ 1 ms` and drift to ~7% by 3 ms, where radiation takes over.
 ### Animation
 
 ```
-python make_droplet_animation.py --mode real     # physical bounce
-python make_droplet_animation.py --mode ghost    # the runaway, for contrast
+python make_droplet_animation.py                        # shaken, sustained bouncing
+python make_droplet_animation.py --shake 0             # still bath, damps out
+python make_droplet_animation.py --shake 0 --mode ghost # the ghost runaway
 ```
 
 Writes to `figures/`, which `.gitignore` keeps out of the repo. Three panels:
@@ -77,6 +78,67 @@ the near field at true aspect ratio (the bounce and the contact dimple), the
 full domain with the vertical scale exaggerated (the radiated wave train), and
 time traces of south-pole height and normal force. The droplet radius is ~5x the
 wave amplitude, which is why the two spatial views use different scalings.
+
+### Why a droplet on a still bath damps out
+
+It hands about **87%** of its kinetic energy to the wave field on every impact
+(restitution `e = 0.34`), which is the added-mass recoil: the fraction lost is
+`4*m*m_a/(m+m_a)^2`, and with `m_a = 2.1 m` that is most of it. Real droplets
+lose a comparable fraction — measured restitutions on a bath are ~0.1–0.4.
+
+**The spring constant cannot fix this.** Measured across a 1600x range of `k`,
+restitution only moves between 0.35 and 0.65, and a *stiffer* spring makes it
+slightly worse, converging on the two-body floor `sqrt(1 - 4*m*m_a/(m+m_a)^2)`
+= 0.358. The loss floor is set by `m_a/m`, not by `k`:
+
+| `t_c` target | 0.3 ms | 1 ms | 3 ms | 6 ms | 12 ms |
+|---|---|---|---|---|---|
+| `e` | 0.346 | 0.338 | 0.424 | 0.561 | 0.655 |
+
+The kernel width *is* a knob (it sets `m_a/m`), and the measured restitution
+tracks the two-body prediction closely — but pushing `e` toward 1 that way means
+a footprint many times the droplet radius, which is no longer a droplet.
+
+| `s/dx` | 1.0 | 1.71 | 3.0 | 6.0 | 12.0 |
+|---|---|---|---|---|---|
+| `m_a/m` | 0.72 | 2.12 | 6.61 | 27.6 | 126 |
+| `e` measured | 0.088 | 0.340 | 0.720 | 0.926 | 0.984 |
+| `e` two-body | 0.160 | 0.360 | 0.737 | 0.930 | 0.984 |
+
+**What actually keeps a droplet bouncing is the vibrating bath**, which
+resupplies that energy every cycle. That is the whole mechanism of the
+bouncing-droplet system.
+
+### The walker regime: subcritical shaking
+
+`faraday_threshold(pool, physical, N, dt)` bisects for the smallest `gamma` at
+which the bare bath is linearly unstable, measured on the discrete system
+actually being integrated. On the flat pool (L=6, H=0.5, N=256, 80 Hz drive):
+
+| `nu` | 0.02 | 0.05 | 0.10 | 0.20 |
+|---|---|---|---|---|
+| `gamma_F` | 1.58 | 2.10 | 3.03 | 4.97 |
+
+Set `SHAKE_RATIO = gamma/gamma_F` just below 1. There the bath's own free waves
+decay, so nothing patterns spontaneously, but the standing wave the droplet
+builds with its own impacts survives — and the closer to 1, the longer it
+survives. That persistence is the *memory* of the pilot-wave system.
+
+At `nu = 0.02`, `SHAKE_RATIO = 0.90` (`gamma = 1.42`), released 200 µm up:
+
+| `gamma/gamma_F` | 0.50 | 0.65 | 0.80 | 0.90 | 0.95 |
+|---|---|---|---|---|---|
+| bounces in 0.8 s | 63 | 63 | 56 | 52 | 47 |
+| apex, first → last-5 [µm] | 119→69 | 183→69 | 253→103 | 303→451 | 328→294 |
+
+At 0.90 the surface spectrum peaks at box mode **n = 9**, which is the Faraday
+mode (`k_F = 9.18` → `n = 8.77`) — so the persistent wave is the droplet's own,
+at the right wavelength.
+
+Note the bouncing is multi-periodic rather than cleanly period-doubled; picking
+out the clean bouncing modes needs a parameter sweep, which has not been done.
+Also, with shaking on the energy budget is not expected to close — the drive
+does work on the system. Set `SHAKE_RATIO = 0` to check conservation.
 
 ### Ghost vs real contact — a warning
 

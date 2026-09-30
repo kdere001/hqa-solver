@@ -830,6 +830,57 @@ class Renderer:
 # POOL FACTORY (FLAT + PIECEWISE + MAPPED)
 # ============================================================
 
+def faraday_threshold(pool, physical, N, dt, T=0.4,
+                      lo=0.05, hi=8.0, iters=22, seed=0):
+    """
+    Smallest shaking amplitude `gamma` at which the BARE (droplet-free) bath is
+    linearly unstable -- the Faraday threshold.
+
+    Bisects on the growth rate of a broadband seed, so it measures the threshold
+    of the discrete system actually being integrated (box modes included), not
+    an idealized continuum formula.
+
+    Why you need it: a walker lives just BELOW this. There the bath's own free
+    waves decay, so nothing patterns spontaneously, but the standing wave the
+    droplet builds with its own impacts persists -- and the closer gamma sits to
+    the threshold, the longer it persists.  That persistence is the "memory" of
+    the pilot-wave system.  Above the threshold the surface patterns on its own
+    and the droplet's wave is drowned out.
+
+    Measured here on the flat pool (L=6, H=0.5, N=256, 80 Hz drive):
+
+        nu      0.02    0.05    0.10    0.20
+        gamma_F 1.58    2.10    3.03    4.97
+
+    Returns the threshold gamma.  Cost is ~2*iters bath integrations, so cache it.
+    """
+    rng = np.random.default_rng(seed)
+    eta0 = 1e-8 * rng.standard_normal(N)
+    eta0 -= eta0.mean()
+    n_steps = int(T / dt)
+
+    def unstable(gamma):
+        p = PhysicalParams(sigma=physical.sigma, rho=physical.rho, nu=physical.nu,
+                           g0=physical.g0, gamma=gamma, Omega=physical.Omega)
+        w = WaveSimulation(pool=pool, physical=p, N=N,
+                           init=InitialConditions(eta0.copy(), np.zeros(N)))
+        a0 = np.abs(w.eta).max()
+        for _ in range(n_steps):
+            w.step(dt)
+            if not np.isfinite(w.eta).all():
+                return True
+        a1 = np.abs(w.eta).max()
+        return (not np.isfinite(a1)) or a1 > a0
+
+    for _ in range(iters):
+        mid = 0.5 * (lo + hi)
+        if unstable(mid):
+            hi = mid
+        else:
+            lo = mid
+    return 0.5 * (lo + hi)
+
+
 def create_flat_pool(L, H):
     """Simple flat pool without mapping."""
     def bottom_fn(x):
