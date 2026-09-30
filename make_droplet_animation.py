@@ -23,6 +23,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib import animation
+from matplotlib.patches import Ellipse
 
 from HQA_v8 import (PhysicalParams, ComputationalParams, InitialConditions,
                     WaveSimulation, DropSystem, ContactModel, PressureKernel,
@@ -129,12 +130,27 @@ title1 = ax1.set_title("")
 
 # panel 2: full domain, vertically exaggerated
 amp = max(np.abs(eta_um).max(), 1e-3)
-ax2.set_xlim(-L / 2, L / 2); ax2.set_ylim(-1.25 * amp, 1.25 * amp)
+R_um = R * 1e4
+# Room for the droplet at true vertical scale: the waves live in the lower
+# part of the panel and the droplet (2R = 800 um tall) is drawn against the
+# same axis, so its size and height are directly comparable to the wave
+# amplitude.  It leaves the top of the frame on the higher bounces.
+ax2.set_xlim(-L / 2, L / 2)
+ax2.set_ylim(-max(1.6 * amp, 0.9 * R_um), max(1.6 * amp, 0.9 * R_um) + 2.4 * R_um)
 ax2.set_xlabel("x [cm]"); ax2.set_ylabel(r"$\eta$ [$\mu$m]")
 ax2.grid(alpha=0.25)
-ax2.set_title("full domain — vertical scale exaggerated", fontsize=10)
+ax2.set_title("full domain — vertical scale exaggerated; droplet drawn to the "
+              "same vertical scale as the waves", fontsize=10)
 surf2, = ax2.plot([], [], color="tab:blue", lw=1.3)
-mark2, = ax2.plot([], [], "o", color="red", ms=7, zorder=5)
+# The droplet is drawn to the SAME scale as the waves here: 2R wide in x (cm)
+# and 2R tall in y (um).  On an axis scaled to a ~100 um wave that makes an
+# 800 um droplet taller than the frame, so it leaves the top of the panel
+# whenever it bounces -- which is the honest comparison, and it stays narrow
+# in x (0.08 cm out of 6) so it never hides the wave field.
+blob2 = Ellipse((0, 0), width=2 * R, height=2 * R * 1e4,
+                color="red", zorder=5)
+ax2.add_patch(blob2)
+ax2.set_clip_on(True)
 win2 = ax2.axvspan(0, 0, color="0.85", zorder=0)
 
 # panel 3: vertical traces
@@ -163,11 +179,10 @@ cur4 = ax4.axvline(t_ms[0], color="k", lw=1.2)
 
 shake_txt = (f"bath shaken at {phys.gamma:.2f}g, {args.shake:.2f}× Faraday "
              f"threshold (subcritical)" if args.shake else "still bath")
+launch_txt = (f"released {args.h0*1e4:.0f} µm up with $v_x$ = {args.vx0:g} cm/s"
+              if args.vx0 else f"released {args.h0*1e4:.0f} µm up")
 fig.suptitle(f"Bouncing droplet — {shake_txt}\n"
-             f"released {args.h0*1e4:.0f} µm up with "
-             f"$v_x$ = {args.vx0:g} cm/s   ·   mode '{args.mode}', "
-             f"k={drops.model.k:.0f} g/s²cm, {slowdown:.0f}× slow motion",
-             fontsize=11)
+             f"{launch_txt}   ·   {slowdown:.0f}× slow motion", fontsize=11)
 
 
 def update(i):
@@ -182,7 +197,8 @@ def update(i):
     blob.set_color("orangered" if contact[i] else "red")
 
     surf2.set_data(res.X_s, eta_um[i])
-    mark2.set_data([xc], [eta_um[i][np.argmin(np.abs(res.X_s - xc))]])
+    blob2.set_center((xc, y_d[i] * 1e4))
+    blob2.set_color("orangered" if contact[i] else "red")
     win2.set_xy([[xc - NEAR, 0], [xc - NEAR, 1], [xc + NEAR, 1],
                  [xc + NEAR, 0], [xc - NEAR, 0]])
 
@@ -193,7 +209,7 @@ def update(i):
                     f"δ = {delta[i]*1e4:+6.1f} µm   "
                     f"$F_N/mg$ = {F_N[i]/weight:5.2f}   "
                     f"$v_x$ = {vx[i]:+5.2f} cm/s")
-    return surf1, blob, surf2, mark2, cur3, cur4, title1
+    return surf1, blob, surf2, blob2, cur3, cur4, title1
 
 
 anim = animation.FuncAnimation(fig, update, frames=n,
