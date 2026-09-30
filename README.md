@@ -68,16 +68,24 @@ at `t_c ≤ 1 ms` and drift to ~7% by 3 ms, where radiation takes over.
 ### Animation
 
 ```
-python make_droplet_animation.py                        # shaken, sustained bouncing
-python make_droplet_animation.py --shake 0             # still bath, damps out
-python make_droplet_animation.py --shake 0 --mode ghost # the ghost runaway
+# the three reference cases, all released 1 mm up so only shaking and vx differ
+python make_droplet_animation.py --shake 0    --vx0 0 --h0 0.10 --T 0.30 --out figures/1_still.mp4
+python make_droplet_animation.py --shake 0.80 --vx0 0 --h0 0.10 --T 1.00 --out figures/2_shaken.mp4
+python make_droplet_animation.py --shake 0.80 --vx0 3 --h0 0.10 --T 1.00 --out figures/3_shaken_walking.mp4
 ```
 
-Writes to `figures/`, which `.gitignore` keeps out of the repo. Three panels:
-the near field at true aspect ratio (the bounce and the contact dimple), the
-full domain with the vertical scale exaggerated (the radiated wave train), and
-time traces of south-pole height and normal force. The droplet radius is ~5x the
-wave amplitude, which is why the two spatial views use different scalings.
+Writes to `figures/`, which `.gitignore` keeps out of the repo. Four panels:
+
+1. **near field, true aspect ratio** — the bounce and the contact dimple. The
+   camera follows the droplet, and the surface is tiled periodically so the
+   window can straddle the box edge.
+2. **full domain, vertical scale exaggerated** — the wave train. The droplet is
+   drawn to the *same vertical scale as the waves* here (2R = 800 µm tall), so
+   its size and height are directly comparable to the wave amplitude; it leaves
+   the top of the frame on the higher bounces. The shaded band marks what panel
+   1 is showing.
+3. south-pole height and normal force, with a moving cursor.
+4. `x(t)` and `vx(t)` — `vx` changes only during contact, so it moves in steps.
 
 ### Why a droplet on a still bath damps out
 
