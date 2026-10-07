@@ -220,9 +220,16 @@ pushing on breaks read/spread adjointness: the droplet rebounds as if off a
 rigid wall while the fluid separately absorbs the impulse, injecting about
 `4m/m_a` = 1.9 times the impact kinetic energy per bounce, without bound.
 
-**`"hybrid"`** takes each from the side that behaves — depth from the real
-surface (the term that broke the energy balance), slope from the ghost (the term
-that carried the self-drag). Measured, still bath, `nu = 0.02`:
+**`"hybrid"`** takes depth from the real surface and slope from the ghost. The
+depth half of that is **derived**: for the spring to be a spring there must be a
+potential `U = k*delta^2/2` whose gradient gives the force on both ends, which
+requires `delta` to be the gap between the two things the spring connects — and
+the fluid's position, as the force sees it, is the kernel average of the REAL
+field, because that is the field `P` acts on. Measured: `real` conserves to
+-0.000 at `vx0` = 0, 3 and 8.
+
+The slope half is **a judgment call, and the evidence does not settle it.** See
+the open question below. Measured, still bath, `nu = 0.02`:
 
 | mode | `dE`/KE_impact | `vx`: 3.0 → 0.25 s → 0.5 s → 1.0 s | net drift |
 |---|---|---|---|
@@ -230,17 +237,52 @@ that carried the self-drag). Measured, still bath, `nu = 0.02`:
 | `hybrid` | −0.994 | 3.31 → 4.50 → 6.14 | +4.53 cm |
 | `ghost` | **+3.788** | 1.44 → −11.0 → −13.0 | −1.60 cm |
 
-(−0.994 is viscous dissipation at `nu = 0.02`, not a leak; `real` and `hybrid`
-agree to three decimals, so hybrid does not reintroduce the energy problem.)
+(−0.994 is viscous dissipation at `nu = 0.02`, not a leak.)
+
+**Correction: hybrid DOES leak, and the table above could not see it.** That run
+had `vx0 = 0`, where the leak term `F_N*vx*(s_r - s_g)` is identically zero by
+construction. Inviscid and unshaken, where the budget must close exactly:
+
+| mode | `vx0=0` | `vx0=3` | `vx0=8` |
+|---|---|---|---|
+| `real` | −0.000 | −0.000 | +0.000 |
+| `hybrid` | −0.000 | **+0.034** | **+0.243** |
+| `ghost` | +29.9 | +27.8 | +28.9 |
+
+The leak is exactly the self-drag power: hybrid removes the drag force from the
+droplet, but the fluid still receives the pressure, so that work goes
+unaccounted. Hybrid is ~1000x better than ghost, but it is not conservative.
 
 With the self-drag gone the droplet **accelerates** — the pilot wave propels it,
 which is the walker mechanism. Converged: at `gamma/gamma_F` = 0.70 and 0.80,
 `N = 512` and halved `dt` reproduce `vx(1 s)` to 6.13 / 6.15 / 6.15 and 84
 bounces in every case.
 
-It accelerates without bound because there is **no air drag** in the model. A
-real walker balances wave propulsion against air drag and wave drag to reach a
-terminal speed. Adding `-C_drag*vx` to the horizontal equation is the obvious
-next step and is what would make the walking speed meaningful.
+### Open question: which slope is right
+
+Measured during the walking run:
+
+```
+horizontal impulse from the ambient wave   +0.01500
+self-drag impulse (removed in hybrid)      -0.01504
+```
+
+Equal and opposite to 0.3%. That is probably not coincidence — the "ambient"
+field at the droplet IS its own earlier impacts, and the self-dimple is its
+current one, so a near-cancellation says the droplet sits in a balance between
+the wave it is making and the wave it made. **If that balance is physical, then
+`real` is right and the hybrid acceleration is an artifact of deleting one half
+of it.** In the walking run `|leak| / |dKE_x| = 0.68`, so the energy books are
+not clean enough to trust the acceleration's magnitude either.
+
+So the slope choice is unresolved. `hybrid` is the current default because the
+self-drag's size is set by `s` (a calibrated parameter) rather than predicted,
+but that is a modelling preference, not a derivation.
+
+**What would settle it:** add explicit air drag `-C_drag*vx`, the term walker
+theory uses, and check which mode gives a sensible terminal walking speed.
+`real` mode with drag is both exactly conservative and closest to standard
+walker models; if it reproduces physical speeds, `hybrid` is an unnecessary
+hack. That experiment has not been run.
 
 ## Running
