@@ -125,7 +125,15 @@ actually being integrated. On the flat pool (L=6, H=0.5, N=256, 80 Hz drive):
 
 | `nu` | 0.02 | 0.05 | 0.10 | 0.20 |
 |---|---|---|---|---|
-| `gamma_F` | 1.58 | 2.10 | 3.03 | 4.97 |
+| `gamma_F` | 1.04 | 1.40 | 2.23 | **4.15** |
+
+The threshold also depends on the **box**, not only the fluid: it is lowest when
+an integer box mode lands on the Faraday wavenumber. At `nu = 0.02`, `L = 6` and
+`L = 12` both give 1.07 (same 2.65% mode mismatch) while `L = 24` gives 0.38
+(0.20% mismatch). **Re-measure whenever `L` or `N` changes.**
+
+Real walker experiments run at `Gamma` ~ 3–4.5 g, which `nu = 0.2` reproduces.
+Use it; `nu = 0.02` makes the bath about 10x too fragile to shake realistically.
 
 Set `SHAKE_RATIO = gamma/gamma_F` just below 1. There the bath's own free waves
 decay, so nothing patterns spontaneously, but the standing wave the droplet
@@ -142,6 +150,15 @@ At `nu = 0.02`, released 200 µm up with no horizontal velocity:
 At 0.80 the surface spectrum peaks at box mode **n = 9**, which is the Faraday
 mode (`k_F = 9.18` → `n = 8.77`) — so the persistent wave is the droplet's own,
 at the right wavelength.
+
+> **WARNING — the shaking results below were run supercritically.**
+> They used `gamma = 0.80 x 1.582 = 1.266`, where 1.582 came from an earlier,
+> buggy `faraday_threshold`. The corrected `L=6` threshold is **1.067**, so that
+> `gamma` was **1.19x the true threshold**, growing the Faraday mode at +3.3/s.
+> The 1 s runs look plausible because the instability needs ~2 s to dominate; the
+> 2 s runs are garbage. The three reference animations are affected, and the
+> "pilot wave at the Faraday wavelength" was partly spontaneous bath patterning.
+> **Everything in this section and the next needs redoing at `nu = 0.2`.**
 
 **Stay at or below `gamma/gamma_F = 0.80`.** That is the converged regime:
 
@@ -258,6 +275,42 @@ which is the walker mechanism. Converged: at `gamma/gamma_F` = 0.70 and 0.80,
 `N = 512` and halved `dt` reproduce `vx(1 s)` to 6.13 / 6.15 / 6.15 and 84
 bounces in every case.
 
+### Terminal speed with physical parameters
+
+`stokes_drag_per_length(R)` gives the flight-phase air drag, `3*pi*mu_air`
+= 1.71e-3 g/(s cm), independent of `R` once the sphere's `6*pi*mu*R*v` is spread
+over its own diameter. `ContactModel.air_drag` applies it to both components at
+all times. The walker literature also carries a contact term proportional to
+`F_N`; in `"real"` mode this model already generates a contact-proportional
+horizontal force of its own (the self-drag), so the two would likely
+double-count.
+
+Run at `nu = 0.2`, `L = 24`, `gamma_F = 3.784 g`, released 500 µm up (whose free
+bounce period is 1.86x the drive, nearest the period-2 resonance), `real` mode
+plus Stokes drag only:
+
+| `gamma/gamma_F` | `vx0` | 0–0.5 s | 0.5–1 | 1–1.5 | 1.5–2 |
+|---|---|---|---|---|---|
+| 0.90 | 0.5 | 0.34 | 0.25 | 0.21 | 0.20 |
+| | 1.5 | 0.91 | 0.64 | 0.39 | 0.21 |
+| | 4.0 | 3.28 | 1.75 | 0.90 | 0.33 |
+| 0.97 | 0.5 | 0.27 | −0.02 | 0.03 | 0.07 |
+
+The bouncing now phase-locks — measured periods 24.7–29.7 ms against the
+period-2 target of 25.00 ms — which is the prerequisite for walking and was
+absent at `nu = 0.02`. The three initial conditions converge to within 0.127
+cm/s, and the `vx0 = 0.5` row flattens rather than continuing its Stokes decay,
+so there is a hint of a terminal speed near **0.2 cm/s**. Experimental walkers
+run at 1–2 cm/s, so that is 5–10x too slow, and at `0.97 gamma_F` it goes
+erratic.
+
+**Probable cause: the geometry, not the contact mode.** In 2D radiated waves do
+not spread (no `1/sqrt(r)` decay), so wave radiation drag is systematically far
+stronger than in 3D. In `real` mode that self-drag is variationally mandated and
+plausibly swamps the propulsion; `hybrid`, which deletes it, overshoots into
+unbounded acceleration. The physical answer is likely between the two and may not
+be reachable in 2D at all.
+
 ### Open question: which slope is right
 
 Measured during the walking run:
@@ -275,9 +328,22 @@ the wave it is making and the wave it made. **If that balance is physical, then
 of it.** In the walking run `|leak| / |dKE_x| = 0.68`, so the energy books are
 not clean enough to trust the acceleration's magnitude either.
 
-So the slope choice is unresolved. `hybrid` is the current default because the
-self-drag's size is set by `s` (a calibrated parameter) rather than predicted,
-but that is a modelling preference, not a derivation.
+**The variational structure favours `real`.** One potential
+`U = k(R[eta] - y_s)^2/2`, with `R[eta] = integral G*eta`, generates BOTH forces
+by differentiation: `-dU/dy` is the spring force, and `delta U / delta eta = F_N*G`
+IS the pressure — the spreading kernel is not a free choice, it is what you get
+by differentiating the read. That is the Zakharov Hamiltonian structure of water
+waves, with `eta` and `rho*phi` canonically conjugate.
+
+Differentiating horizontally, `d(R[eta])/dx_d = R[eta_x]` (by parts), so the
+variationally correct horizontal force uses the **real** slope. Ghost mode is
+worse still: its `U` does not depend on the real field at all, so the correct
+pressure would be zero while we apply `F_N*G` anyway.
+
+So `real` is the unique choice that keeps the system Hamiltonian, and the
+self-drag is mandated by the same derivative that produces the spring force —
+you cannot keep one and drop the other. `hybrid` is a deliberate step outside
+that framework, and its leak is the measurable price.
 
 **What would settle it:** add explicit air drag `-C_drag*vx`, the term walker
 theory uses, and check which mode gives a sensible terminal walking speed.
