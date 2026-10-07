@@ -486,6 +486,7 @@ class ContactModel:
     k: float                              # spring, g/(s^2 cm)
     c: float = 0.0                        # dashpot, g/(s cm)
     mode: str = "hybrid"                  # "ghost" | "real" | "hybrid"
+    air_drag: float = 0.0                 # g/(s cm); acts at ALL times, not just contact
     kernel_sigma: Optional[float] = None  # cm; None -> max(radius, 1.5*dx)
 
     @staticmethod
@@ -561,10 +562,13 @@ class DropSystem:
     # -- the four calls the orchestrator makes, in step order ----------------
     def kick(self, half_dt, g_t):
         """Velocity half-kick.  Forces are the ones cached by update_forces."""
+        D = self.model.air_drag
         for d in self.drops:
             m = d.mass
-            d.vx += half_dt * (-d.F_N * d.slope / m)
-            d.vy += half_dt * (-g_t + d.F_N / m)
+            # air drag acts during flight as well as contact, unlike the
+            # contact-proportional drag the walker literature also carries
+            d.vx += half_dt * (-d.F_N * d.slope / m - D * d.vx / m)
+            d.vy += half_dt * (-g_t + d.F_N / m - D * d.vy / m)
 
     def drift(self, dt):
         for d in self.drops:
@@ -850,51 +854,90 @@ class Renderer:
 # POOL FACTORY (FLAT + PIECEWISE + MAPPED)
 # ============================================================
 
-def faraday_threshold(pool, physical, N, dt, T=0.4,
+def stokes_drag_per_length(R, mu_air=1.81e-4):
+    """
+    Air drag coefficient per unit transverse length, g/(s cm).
+
+    Stokes drag on a sphere is 6*pi*mu*R*v (dyn). This geometry is 2D, so every
+    droplet quantity is per unit transverse length; smearing the real droplet
+    over its own diameter 2R gives
+
+        D = 6*pi*mu_air*R / (2R) = 3*pi*mu_air
+
+    which is independent of R. mu_air = 1.81e-4 g/(cm s) at 20 C.
+
+    Note this is ONLY the flight-phase air drag. The walker literature's drag
+    also carries a contact term proportional to F_N (Molacek & Bush), which is
+    the larger of the two for a real walker; in "real" contact mode this model
+    already generates a contact-proportional horizontal force of its own (the
+    self-drag), so the two would likely double-count.
+    """
+    return 3.0 * np.pi * mu_air
+
+
+def faraday_wavenumber(physical, H, k_max=200.0, n=400000):
+    """
+    Wavenumber of the subharmonic Faraday mode: the k whose natural frequency
+    equals half the drive frequency, from  w0^2 = (g k + sigma k^3/rho) tanh(kH).
+    """
+    w = physical.Omega / 2.0
+    k = np.linspace(1e-6, k_max, n)
+    disp = (physical.g0 * k + physical.sigma / physical.rho * k ** 3) * np.tanh(k * H)
+    return float(k[np.argmin(np.abs(disp - w ** 2))])
+
+
+def faraday_threshold(pool, physical, N, dt, T=1.0,
                       lo=0.05, hi=8.0, iters=22, seed=0):
     """
     Smallest shaking amplitude `gamma` at which the BARE (droplet-free) bath is
     linearly unstable -- the Faraday threshold.
 
-    Bisects on the growth rate of a broadband seed, so it measures the threshold
-    of the discrete system actually being integrated (box modes included), not
-    an idealized continuum formula.
+    Seeds the box mode NEAREST the subharmonic Faraday wavenumber and bisects on
+    the growth of that mode's own Fourier amplitude.
 
-    Why you need it: a walker lives just BELOW this. There the bath's own free
-    waves decay, so nothing patterns spontaneously, but the standing wave the
-    droplet builds with its own impacts persists -- and the closer gamma sits to
-    the threshold, the longer it persists.  That persistence is the "memory" of
-    the pilot-wave system.  Above the threshold the surface patterns on its own
-    and the droplet's wave is drowned out.
+    Do NOT seed broadband noise and watch max|eta|: the unstable mode starts at
+    ~1/sqrt(N) of the total, so over a short window the decaying modes dominate
+    and the test reports "stable" while the instability grows underneath. That
+    failure is silent and gets WORSE as N grows -- at L=36, N=1536 it reported
+    1.85 when the true threshold was below 0.8, which put a whole study deep in
+    the supercritical regime.
 
-    Measured here on the flat pool (L=6, H=0.5, N=256, 80 Hz drive):
+    Why you need this at all: a walker lives just BELOW the threshold, where the
+    bath's own free waves decay but the standing wave the droplet builds with its
+    own impacts persists. The closer gamma sits to the threshold, the longer that
+    wave persists -- the "memory" of the pilot-wave system.
 
-        nu      0.02    0.05    0.10    0.20
-        gamma_F 1.58    2.10    3.03    4.97
+    Note the threshold depends on the BOX, not only the fluid: it is lowest when
+    an integer box mode lands on the Faraday wavenumber. Re-measure it whenever
+    L or N changes.
 
-    Returns the threshold gamma.  Cost is ~2*iters bath integrations, so cache it.
+    Returns the threshold gamma. Cost is ~iters bath integrations, so cache it.
     """
-    rng = np.random.default_rng(seed)
-    eta0 = 1e-8 * rng.standard_normal(N)
-    eta0 -= eta0.mean()
+    L = pool.L
+    kF = faraday_wavenumber(physical, pool.H)
+    nF = max(1, int(round(kF * L / (2 * np.pi))))      # nearest box mode
+    x = np.arange(-L / 2, L / 2, L / N)[:N]
+    eta0 = 1e-8 * np.cos(2 * np.pi * nF * x / L)
     n_steps = int(T / dt)
 
-    def unstable(gamma):
+    def growth(gamma):
         p = PhysicalParams(sigma=physical.sigma, rho=physical.rho, nu=physical.nu,
                            g0=physical.g0, gamma=gamma, Omega=physical.Omega)
         w = WaveSimulation(pool=pool, physical=p, N=N,
                            init=InitialConditions(eta0.copy(), np.zeros(N)))
-        a0 = np.abs(w.eta).max()
+        a0 = np.abs(fft(w.eta)[nF])
         for _ in range(n_steps):
             w.step(dt)
             if not np.isfinite(w.eta).all():
-                return True
-        a1 = np.abs(w.eta).max()
-        return (not np.isfinite(a1)) or a1 > a0
+                return np.inf
+        a1 = np.abs(fft(w.eta)[nF])
+        if not np.isfinite(a1) or a1 <= 0 or a0 <= 0:
+            return np.inf
+        return np.log(a1 / a0) / T
 
     for _ in range(iters):
         mid = 0.5 * (lo + hi)
-        if unstable(mid):
+        if growth(mid) > 0:
             hi = mid
         else:
             lo = mid
