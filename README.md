@@ -29,6 +29,8 @@ confirmed feasible. Progress notes: `sc_stripmap_progress.md`.
 | `sc_stripmap.py` | Schwarz–Christoffel strip-map work (in progress) |
 | `SC_Mapping_Validation.ipynb` | Validating the SC mapping |
 | `sc_stripmap_progress.md` | Running notes on the SC-mapping effort |
+| `ghost_method_experiment/` | **Negative result:** why the ghost surface was abandoned |
+| `force_law_experiment/` | **Negative result:** why the capped power law was abandoned |
 | `A1, A2, M, xi, xiN (.txt)` | Precomputed input matrices (required to run) |
 
 ## Droplet dynamics
@@ -205,6 +207,13 @@ in the 10–18 `mg` range and penetration under 1 grid cell.
 `ContactModel.mode` picks the reference surface for the penetration `delta` and
 for the slope that drives the horizontal force. The three choices are genuinely
 different physics, not numerical variants.
+
+**This section is superseded by `ghost_method_experiment/`**, which settles it
+with conservation laws rather than argument: `real` holds energy to 4.7e-5 (an
+O(dt^2) integrator floor, not a leak) and momentum to 1.7e-14, while `ghost`
+leaks 23.2 and 0.621 on the same two. Every current experiment passes
+`mode="real"` explicitly, although the `ContactModel` dataclass default is
+still `"hybrid"`.
 
 | mode | depth from | slope from | energy | self-drag |
 |---|---|---|---|---|
