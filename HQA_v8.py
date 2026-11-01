@@ -489,6 +489,18 @@ class ContactModel:
     air_drag: float = 0.0                 # g/(s cm); acts at ALL times, not just contact
     kernel_sigma: Optional[float] = None  # cm; None -> max(radius, 1.5*dx)
 
+    # --- force law -------------------------------------------------------
+    # "linear"       : F = k*delta                      (the original, default)
+    # "capped_power" : F = min(F_max, F_max*(delta/delta_c)^(-n))
+    #                  i.e. a plateau F_max for delta < delta_c, decaying as
+    #                  delta^(-n) beyond it.  Parameterised by (F_max, delta_c, n)
+    #                  rather than (k, n, F_max) because those three are
+    #                  interpretable: force plateau, crossover depth, decay rate.
+    force_law: str = "linear"
+    F_max: Optional[float] = None         # dyn/cm
+    delta_c: Optional[float] = None       # cm
+    n: float = 1.0                        # decay exponent (positive)
+
     @staticmethod
     def from_contact_time(t_c, mass, added_mass, c=0.0, mode="hybrid",
                           kernel_sigma=None) -> "ContactModel":
@@ -506,6 +518,58 @@ class ContactModel:
         mu = mass * added_mass / (mass + added_mass)
         return ContactModel(k=mu * (np.pi / t_c) ** 2, c=c, mode=mode,
                             kernel_sigma=kernel_sigma)
+
+
+def contact_force(model, delta):
+    """
+    Contact force F(delta), dyn/cm.  MUST stay consistent with
+    `contact_potential` below -- F = dU/d(delta) -- or the energy diagnostics
+    silently become meaningless.
+    """
+    if model.force_law == "linear":
+        return model.k * delta
+    if model.force_law == "capped_power":
+        if delta <= model.delta_c:
+            return model.F_max
+        return model.F_max * (delta / model.delta_c) ** (-model.n)
+    raise ValueError(f"unknown force_law {model.force_law!r}")
+
+
+def contact_potential(model, delta):
+    """
+    U(delta) = integral_0^delta F ddelta', erg/cm.  The pressure on the fluid is
+    dU/d(eta) = U'(delta)*G = F*G, so the variational structure (and with it the
+    whole conservation framework) carries over to ANY force law provided this
+    matches `contact_force`.
+
+    For the capped power law, with d_c = delta_c:
+        delta <= d_c :  U = F_max*delta
+        delta >  d_c :  U = F_max*d_c + F_max*d_c^n * (delta^(1-n) - d_c^(1-n))/(1-n)
+        n == 1       :  U = F_max*d_c * (1 + ln(delta/d_c))        [log branch]
+
+    For n > 1 the tail integral converges, so U is BOUNDED as delta -> infinity:
+        U_inf = F_max*d_c*(1 + 1/(n-1))
+    which is a finite energy barrier -- above it the droplet punches through.
+    """
+    if delta <= 0.0:
+        return 0.0
+    if model.force_law == "linear":
+        return 0.5 * model.k * delta ** 2
+    if model.force_law == "capped_power":
+        Fm, dc, n = model.F_max, model.delta_c, model.n
+        if delta <= dc:
+            return Fm * delta
+        if abs(n - 1.0) < 1e-12:
+            return Fm * dc * (1.0 + np.log(delta / dc))
+        return Fm * dc + Fm * dc ** n * (delta ** (1 - n) - dc ** (1 - n)) / (1 - n)
+    raise ValueError(f"unknown force_law {model.force_law!r}")
+
+
+def energy_barrier(model):
+    """Work the contact can absorb before the droplet keeps going, or inf."""
+    if model.force_law == "linear" or model.n <= 1.0:
+        return np.inf
+    return model.F_max * model.delta_c * (1.0 + 1.0 / (model.n - 1.0))
 
 
 @dataclass
@@ -613,7 +677,8 @@ class DropSystem:
             if d.delta > 0.0:
                 # d(delta)/dt: surface rise under the drop (advected) minus drop fall
                 e_dot = self.kernel.read(w, depth_ref.eta_dot()) + d.vx * d.slope
-                F = self.model.k * d.delta + self.model.c * (e_dot - d.vy)
+                F = (contact_force(self.model, d.delta)
+                     + self.model.c * (e_dot - d.vy))
                 d.F_N = max(F, 0.0)          # a dashpot must never pull the drop back
                 d.contact = True
             else:
@@ -646,7 +711,7 @@ class DropSystem:
             ke += 0.5 * d.mass * (d.vx ** 2 + d.vy ** 2)
             pe += d.mass * g_t * d.y
             if d.contact:
-                sp += 0.5 * self.model.k * d.delta ** 2
+                sp += contact_potential(self.model, d.delta)
         return {"ke": ke, "pe_g": pe, "spring": sp, "total": ke + pe + sp}
 
 
