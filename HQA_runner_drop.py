@@ -13,7 +13,7 @@ See the note at the bottom about what "ghost" costs you.
 """
 import numpy as np
 
-from HQA_v8 import (
+from HQA import (
     PhysicalParams, ComputationalParams, InitialConditions,
     WaveSimulation, DropSystem, ContactModel, PressureKernel,
     Renderer, Simulation, create_flat_pool, faraday_threshold,

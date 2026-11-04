@@ -25,7 +25,7 @@ import matplotlib.pyplot as plt
 from matplotlib import animation
 from matplotlib.patches import Ellipse
 
-from HQA_v8 import (PhysicalParams, ComputationalParams, InitialConditions,
+from HQA import (PhysicalParams, ComputationalParams, InitialConditions,
                     WaveSimulation, DropSystem, ContactModel, PressureKernel,
                     Simulation, create_flat_pool, faraday_threshold)
 

@@ -453,7 +453,7 @@ def make_mapped_pool(skyline: Skyline, N: int, L: float, n_fine: int = 2048,
 
     Returns (pool, strip_map, arrays) where arrays = (xi, A1, A2, M, xiN).
     """
-    from HQA_v8 import Pool, ConversionMatrices
+    from HQA import Pool, ConversionMatrices
 
     smap = StripMap(skyline).solve(verbose=verbose)
 

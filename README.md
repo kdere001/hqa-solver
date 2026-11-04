@@ -72,8 +72,8 @@ initial horizontal velocity in cm/s, and `--T` is the simulated time in seconds.
 
 | Path | Purpose |
 |------|---------|
-| `HQA_v8.py` | Main solver |
-| `HQA_runner_8.py`, `HQA_runner_8_flat.py`, `HQA_runner_8_drop.py` | Example runs: mapped pool, flat pool, single droplet |
+| `HQA.py` | Main solver |
+| `HQA_runner.py`, `HQA_runner_flat.py`, `HQA_runner_drop.py` | Example runs: mapped pool, flat pool, single droplet |
 | `test_droplet.py` | Validation tests for the droplet model |
 | `make_droplet_animation.py` | Renders a bouncing-droplet animation |
 | `ghost_method_experiment/` | Why the ghost surface method was abandoned |
