@@ -37,7 +37,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from HQA_v8 import (PhysicalParams, InitialConditions, WaveSimulation,
+from HQA import (PhysicalParams, InitialConditions, WaveSimulation,
                     DropSystem, ContactModel, PressureKernel, Simulation,
                     ComputationalParams, create_flat_pool, spectral_derivative,
                     make_traveling_IC_flat)

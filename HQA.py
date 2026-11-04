@@ -218,6 +218,18 @@ class ConversionMatrices:
     A2: Optional[np.ndarray] = None
     x_can: Optional[np.ndarray] = None
     H_can: float = 1.0  # canonical depth (or same as H for flat case)
+    # How the mapped DtoN is discretised.  Chosen ONCE, when the mapping is
+    # attached; the operator is then built once and reused.
+    #   "galerkin"  D = (dxi/dx) P^T S P, P the single physical->canonical
+    #               transfer.  Symmetric and positive semidefinite by
+    #               construction, because it discretises the conformally
+    #               invariant ENERGY rather than the pointwise operator law.
+    #   "nachbin"   D = A2^T (1/M) S A1^T, the scheme of Nachbin, Milewski &
+    #               Bush, Phys. Rev. Fluids 2, 034801 (2017): spline out,
+    #               FFT, divide by the Jacobian, spline back.  Two independent
+    #               interpolations, so NOT self-adjoint.  Kept for comparison;
+    #               see variable_bottom.tex.
+    scheme: str = "galerkin"
 
 
 @dataclass
@@ -229,6 +241,8 @@ class Pool:
 
     # Cached canonical-grid wavenumbers for the mapped DtoN (built lazily).
     _k_can: Optional[np.ndarray] = field(default=None, init=False, repr=False)
+    # Cached dense mapped DtoN operator (built lazily; see _build_mapped_operator).
+    _D_map: Optional[np.ndarray] = field(default=None, init=False, repr=False)
 
     def is_mapped(self) -> bool:
         """True if conformal-mapping matrices are attached."""
@@ -236,43 +250,110 @@ class Pool:
         return (c.M is not None and c.A1 is not None
                 and c.A2 is not None and c.x_can is not None)
 
-    def dton(self, phi):
+    def dton(self, phi, scheme=None):
         """
         Dirichlet-to-Neumann map on THIS pool's geometry.
 
         Flat pool:   spectral kernel  |k| tanh(|k| H)  on the physical grid.
-        Mapped pool: conformal map to the canonical flat strip (H_can), do the
-                     spectral DtoN there, divide by the Jacobian factor M, then
-                     map back to the physical grid:
 
-            phi_z_phys = A2^T @ [ (1/M) * iFFT( |k| tanh(|k| H_can) * FFT( A1^T @ nodes ) ) ]
-
-        where `nodes` is phi extended by one periodic node (256 -> 257) because
-        A1 stores cubic-spline coefficients that need the extra end node.
+        Mapped pool: see `_build_mapped_operator`. The default "galerkin" path
+        discretises the conformally-invariant ENERGY; "nachbin" is the original
+        pointwise chain, kept only so the comparison stays reproducible. The
+        Nachbin operator is NOT self-adjoint and its energy form is indefinite --
+        do not use it for physics. See `galerkin_dton.tex` and
+        `dton_scheme_experiment/`.
         """
         if not self.is_mapped():
             # --- flat case: unchanged physics ---
             return DtoN(phi, self.H, self.L)
 
+        scheme = scheme or self.conversion.scheme
+        if scheme == "nachbin":
+            c = self.conversion
+            nodes = np.concatenate([phi, phi[:1]])          # (N,) -> (N+1,)
+            f_can = c.A1.T @ nodes                          # -> fine canonical
+            k = self._canonical_k()
+            kabs = np.abs(k)
+            f_can_z = np.real(ifft(kabs * np.tanh(kabs * c.H_can) * fft(f_can)))
+            return c.A2.T @ (f_can_z / c.M)                 # (1/M) then back
+
+        if scheme != "galerkin":
+            raise ValueError(f"unknown DtoN scheme {scheme!r}; "
+                             f"expected 'galerkin' or 'nachbin'")
+        if self._D_map is None or self._D_map.shape[0] != phi.size:
+            self._D_map = self._build_mapped_operator(phi.size)
+        return self._D_map @ phi
+
+    def _build_mapped_operator(self, N):
+        """
+        The mapped DtoN as a dense (N, N) matrix, built once per geometry.
+
+        WHY THIS SHAPE.  In 2D the Dirichlet energy is conformally invariant, so
+
+            int phi * D_phys[phi] dx  ==  int phi~ * D_can[phi~] dxi      (exact)
+
+        The old chain discretised the POINTWISE law D_phys = (1/M) D_can instead,
+        mapping out with A1^T and back with A2^T. Those are two independently
+        built cubic-spline interpolants, and the continuum cancellation (the 1/M
+        in the operator against the M in dx = M dxi) needs the map back to be the
+        ADJOINT of the map out, not a second interpolation. It is not, so the
+        discrete operator is asymmetric by 68% and its symmetric part has 18 of
+        256 eigenvalues NEGATIVE -- modes of negative kinetic energy. At
+        gamma = nu = 0 the bath energy then grows exponentially (5/s), at any dt.
+
+        Discretising the ENERGY instead, with P the single physical -> canonical
+        transfer, gives
+
+            D = (dxi/dx) * P^T S P
+
+        which is symmetric and positive semidefinite BY CONSTRUCTION for any P at
+        any resolution, because S is a real circulant with the even nonnegative
+        symbol |k|tanh(|k|H_can). M never appears: the metric is already carried
+        by WHICH physical nodes A1 sends to each canonical node, and the explicit
+        1/M was counting it twice. A2 and M are therefore unused here.
+
+        This is a Galerkin projection of an exact nonnegative form, which is why
+        it is stable -- unlike the naive 0.5*(D + D^T), which is symmetric but
+        still has the 18 negative eigenvalues and is not a discretisation of
+        anything.
+
+        Also about 67x cheaper per application than the Nachbin chain at N=256,
+        since one dense matvec replaces two 2048-wide interpolations plus an FFT.
+        Numbers: dton_scheme_experiment/RESULTS.md.
+        """
         c = self.conversion
 
-        # 1. Physical (256) -> spline nodes (257) by periodic wrap.
-        #    The extra node is required by the cubic-spline oversampling.
-        nodes = np.concatenate([phi, phi[:1]])          # (257,)
+        # E: (N+1, N) periodic wrap -- the matrix form of the concatenate the
+        # nachbin path does, needed because A1 carries the extra spline end node.
+        E = np.zeros((N + 1, N))
+        E[np.arange(N), np.arange(N)] = 1.0
+        E[N, 0] = 1.0
 
-        # 2. Evaluate spline onto the uniform canonical fine grid (2048).
-        #    A1 is stored (257, 2048); columns are the per-node weights.
-        f_can = c.A1.T @ nodes                          # (2048,)
-
-        # 3. Spectral DtoN on the canonical strip (H_can).
+        P = c.A1.T @ E                                   # (n_fine, N)
         k = self._canonical_k()
         kabs = np.abs(k)
-        f_can_z = np.real(ifft(kabs * np.tanh(kabs * c.H_can) * fft(f_can)))
+        sym = kabs * np.tanh(kabs * c.H_can)
+        SP = np.real(ifft(sym[:, None] * fft(P, axis=0), axis=0))
 
-        # 4. Jacobian correction on the fine grid, then map back to physical.
-        f_can_z = f_can_z / c.M                          # (1/M) on fine grid
-        phi_z = c.A2.T @ f_can_z                         # (2048,)->(256,)
-        return phi_z
+        xi = c.x_can
+        dxi = (xi[-1] - xi[0]) / (len(xi) - 1)           # robust to text rounding
+        D = (dxi / (self.L / N)) * (P.T @ SP)
+
+        # The original bug was SILENT: an indefinite operator was returned and
+        # used. These are cheap and run once, so assert rather than hope.
+        scale = np.abs(D).max()
+        asym = np.abs(D - D.T).max() / scale
+        lmin = np.linalg.eigvalsh(0.5 * (D + D.T)).min()
+        const = np.abs(D @ np.ones(N)).max() / scale
+        if asym > 1e-12:
+            raise ValueError(f"mapped DtoN not self-adjoint: {asym:.2e}")
+        if lmin < -1e-10 * scale:
+            raise ValueError(f"mapped DtoN not positive: min eig {lmin:.2e}")
+        if const > 1e-6:
+            # A uniform surface potential must drive no flow. This one tests the
+            # IMPORTED arrays, not the discretisation, so it can genuinely fail.
+            raise ValueError(f"mapped DtoN does not kill constants: {const:.2e}")
+        return D
 
     def _canonical_k(self):
         """FFT wavenumbers on the uniform canonical grid x_can."""
@@ -281,11 +362,8 @@ class Pool:
             n = len(x)
             # Mean spacing: robust to the few-digit rounding in the data files.
             dxi = (x[-1] - x[0]) / (n - 1)
-            # NOTE: the flat operators in this module build k as
-            #   fftfreq(N, d=(2*L)/N) == fftfreq(N, d=2*dx),
-            # i.e. they use TWICE the true grid spacing. We match that same
-            # convention here so the canonical DtoN is consistent with the rest
-            # of the flat physics (and so an identity map reproduces flat DtoN).
+            # Same convention as the flat operators, fftfreq(N, d=L/N): k is
+            # built from the true spacing of the grid it acts on.
             self._k_can = 2 * np.pi * fftfreq(n, d=dxi)
         return self._k_can
 
@@ -404,15 +482,20 @@ class WaveSimulation:
         Wave energy per unit transverse length (erg/cm), matching Test 5 of
         HQA_Sanity_Checks.ipynb:
 
-            E = 1/2 rho int phi*phi_z + 1/2 rho g int eta^2 + 1/2 sigma int eta_x^2
+            E = 1/2 rho int phi*phi_z + 1/2 rho g int eta^2 - 1/2 sigma int eta*eta_xx
+
+        The surface-tension term is written with `second_derivative`, the same
+        operator the kick uses. The equivalent-looking +1/2 sigma int eta_x^2 with
+        `spectral_derivative` zeroes the Nyquist mode, which the kick keeps; a
+        mapped operator puts a little energy there, and that version then shows a
+        dt-independent false drift (4.4e-4 on the three-cavity pool).
         """
         p = self.physical
         L = self.pool.L
         dx = self.dx
         ke = 0.5 * p.rho * dx * float(self.phi @ self.pool.dton(self.phi))
         pe_g = 0.5 * p.rho * self.g_of_t() * dx * float(self.eta @ self.eta)
-        eta_x = spectral_derivative(self.eta, L)
-        pe_s = 0.5 * p.sigma * dx * float(eta_x @ eta_x)
+        pe_s = -0.5 * p.sigma * dx * float(self.eta @ second_derivative(self.eta, L))
         return {"ke": ke, "pe_g": pe_g, "pe_sigma": pe_s, "total": ke + pe_g + pe_s}
 
 
@@ -1060,18 +1143,31 @@ def create_piecewise_pool(pool_parameters, ratio_extra):
     return Pool(bottom_fn, L, H_effective, conversion=conv)
 
 
-def attach_mapping_to_pool(pool: Pool, M, A1, A2, x_can, H_can=1.0):
+def attach_mapping_to_pool(pool: Pool, M, A1, A2, x_can, H_can=1.0,
+                           scheme="galerkin"):
     """
     Makes a pool into a MAPPED pool.
-    After this: DtoN via mapping (M,A1,A2,x_can).
+    After this: DtoN via mapping (M, A1, A2, x_can).
+
+    `scheme` picks the discretisation once, here, and the operator is built
+    once on first use:
+
+      "galerkin"  symmetric, positive semidefinite, 64x cheaper. Needs only
+                  A1 and x_can -- A2 and M are unused.
+      "nachbin"   the published two-interpolation chain (Nachbin, Milewski &
+                  Bush 2017). Needs all four. Not self-adjoint.
     """
+    if scheme not in ("galerkin", "nachbin"):
+        raise ValueError(f"scheme must be 'galerkin' or 'nachbin', got {scheme!r}")
     pool.conversion = ConversionMatrices(
         M=M,
         A1=A1,
         A2=A2,
         x_can=x_can,
-        H_can=H_can
+        H_can=H_can,
+        scheme=scheme,
     )
+    pool._D_map = None          # a new mapping invalidates any cached operator
     return pool
 
 
