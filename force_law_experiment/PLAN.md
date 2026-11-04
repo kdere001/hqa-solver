@@ -130,7 +130,7 @@ Stated now so the test is fair rather than set up to confirm T1:
 
 ## Files
 
-- `HQA_v8.py` — `ContactModel` gains `force_law` ("linear" | "capped_power"),
+- `HQA.py` — `ContactModel` gains `force_law` ("linear" | "capped_power"),
   `F_max`, `delta_c`, `n`; `update_forces` and `DropSystem.energy` branch on it.
   **Default stays `"linear"`**, verified by re-running `test_droplet.py` (19/19)
   and the bit-identical wave regression, not assumed.

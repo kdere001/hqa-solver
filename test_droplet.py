@@ -4,7 +4,7 @@ Validation ladder for the single-droplet contact model (flat pool).
 Run:  python test_droplet.py
 """
 import numpy as np
-from HQA_v8 import (PhysicalParams, InitialConditions, WaveSimulation,
+from HQA import (PhysicalParams, InitialConditions, WaveSimulation,
                     DropSystem, ContactModel, PressureKernel, Simulation,
                     ComputationalParams, create_flat_pool, spectral_derivative)
 

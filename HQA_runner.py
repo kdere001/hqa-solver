@@ -1,5 +1,5 @@
 import numpy as np
-from HQA_v8 import (
+from HQA import (
     PhysicalParams, ComputationalParams, InitialConditions,
     WaveSimulation, Simulation, DropSystem, Renderer,
     create_piecewise_pool, attach_mapping_to_pool,

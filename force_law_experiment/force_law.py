@@ -28,7 +28,7 @@ this velocity/parameter regime".
 
 --t0 is the CONSERVATION GATE, and it must pass before any mode label below
 means anything.  `contact_force` and `contact_potential` are a force/potential
-pair that HQA_v8 keeps separately; if they disagree, the energy diagnostic is
+pair that HQA keeps separately; if they disagree, the energy diagnostic is
 measuring a potential the droplet does not actually feel and every number
 downstream is fiction.  The gate was pre-registered in PLAN.md and is run here
 rather than asserted, because the capped law PASSES it -- conservation is not
@@ -50,7 +50,7 @@ for _p in (_ROOT, _HERE, os.path.join(_ROOT, "ghost_method_experiment")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from HQA_v8 import (PhysicalParams, InitialConditions, WaveSimulation,
+from HQA import (PhysicalParams, InitialConditions, WaveSimulation,
                     DropSystem, ContactModel, PressureKernel, create_flat_pool,
                     stokes_drag_per_length, energy_barrier)
 from mode_classifier import classify, impacts_from_contact
