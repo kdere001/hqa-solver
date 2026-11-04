@@ -36,3 +36,7 @@ figures/*.mp4
 *.synctex.gz
 *.fls
 *.fdb_latexmk
+
+# local write-ups, not published
+galerkin_dton.tex
+galerkin_dton.pdf

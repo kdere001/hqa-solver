@@ -260,8 +260,7 @@ class Pool:
         discretises the conformally-invariant ENERGY; "nachbin" is the original
         pointwise chain, kept only so the comparison stays reproducible. The
         Nachbin operator is NOT self-adjoint and its energy form is indefinite --
-        do not use it for physics. See `galerkin_dton.tex` and
-        `dton_scheme_experiment/`.
+        do not use it for physics. See `dton_scheme_experiment/`.
         """
         if not self.is_mapped():
             # --- flat case: unchanged physics ---
