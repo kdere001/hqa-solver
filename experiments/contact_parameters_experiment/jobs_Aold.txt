@@ -1,0 +1,11 @@
+flat cyl old 0.40 --dxfac 1
+flat cyl old 0.46 --dxfac 1
+flat cyl old 0.52 --dxfac 1
+flat cyl old 0.58 --dxfac 1
+flat cyl old 0.64 --dxfac 1
+flat cyl old 0.70 --dxfac 1
+flat cyl old 0.76 --dxfac 1
+flat cyl old 0.82 --dxfac 1
+flat cyl old 0.88 --dxfac 1
+flat cyl old 0.94 --dxfac 1
+flat cyl old 0.99 --dxfac 1

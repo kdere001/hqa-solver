@@ -1,0 +1,16 @@
+{
+ "fig1_galerkin_N256": {
+  "cavity": 6.181018352508545
+ },
+ "fig1_nachbin_N256": {
+  "cavity": 6.03435754776001
+ },
+ "three_nachbin_N256_sponge": {
+  "side": 5.106089115142822,
+  "middle": 5.044233798980713
+ },
+ "three_galerkin_N256_sponge": {
+  "side": 5.482510089874268,
+  "middle": 5.419681072235107
+ }
+}
