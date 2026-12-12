@@ -1,0 +1,26 @@
+{
+ "2pi2_G0_1": {
+  "eta_end_contact": 0.014705426478520455,
+  "slope_end_contact": 0.1993862278486399,
+  "eta_next_impact": 0.00467367511217392,
+  "slope_next_impact": 0.04074702927194686
+ },
+ "2pi_G0_1": {
+  "eta_end_contact": 0.004680882628661949,
+  "slope_end_contact": 0.06346660749311589,
+  "eta_next_impact": 0.0014876769930160952,
+  "slope_next_impact": 0.012970182249880991
+ },
+ "2pi2_G3.63_40": {
+  "eta_end_contact": 0.013640474371611302,
+  "slope_end_contact": 0.16019069126795552,
+  "eta_next_impact": 0.014571212546038841,
+  "slope_next_impact": 0.14465851737239196
+ },
+ "2pi_G3.63_40": {
+  "eta_end_contact": 0.004341897844720513,
+  "slope_end_contact": 0.05099028070520565,
+  "eta_next_impact": 0.004638161007089451,
+  "slope_next_impact": 0.04604623620032204
+ }
+}
