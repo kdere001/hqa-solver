@@ -1,0 +1,5 @@
+numpy
+scipy
+matplotlib
+# optional: numba, only for the pinned 2D runs in experiments/contact_parameters_experiment/modal_bath.py
+# ffmpeg (system package) is needed to write the videos
