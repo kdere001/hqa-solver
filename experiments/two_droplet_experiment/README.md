@@ -18,8 +18,11 @@ the bath while the other is in the air, which a prescribed bounce cannot show.
 
 - `run_cases.py`: the reference run (0.94 Γ_F, ζ = 0.2, C = 0.10, t_c = 4.9 ms),
   60 s, with the surface saved once per Faraday period.
-- `anim_reference.py`: the video of that run. Left: the pool and the waterfall
-  of the surface. Right: each droplet's horizontal and vertical phase space.
+- `anim_reference.py`: the video of that run, one frame per Faraday period, so it
+  plays in real time. Left: the pool and the waterfall of the surface. Right top:
+  horizontal phase space, with the horizontal velocity averaged over each Faraday
+  period. Right bottom: vertical phase space of each droplet in the lab frame, not
+  averaged, since each loop is one bounce; the last second faint, the latest bounce bold.
 - `two_drop_animation.py`: recording and plotting helpers.
 - `channel_lineload.py`, `channel_phase.py`: an earlier test with the force spread
   over a channel of 1.5 λ_F, before the load width was fixed. It asked whether
