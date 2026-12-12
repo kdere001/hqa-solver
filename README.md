@@ -4,7 +4,9 @@
 
 *Two freely bouncing droplets, one in each side cavity, over 60 s of simulation (click for the full video, real time).
 Top left: the pool with the surface exaggerated. Bottom left: the surface once per Faraday period, droplet paths in bold.
-Right: horizontal and vertical phase spaces of each droplet.*
+Right top: horizontal phase space, distance from the cavity centre against the horizontal velocity averaged over
+each Faraday period. Right bottom: vertical phase space of each droplet in the lab frame (not averaged, since each loop
+is one bounce): the last second faint, the latest bounce bold.*
 
 A simulation of a hydrodynamic quantum analogue: millimetre-sized droplets bouncing on a vertically shaken bath,
 guided by the waves they make. Existing models of several droplets prescribe the bounce and make every droplet

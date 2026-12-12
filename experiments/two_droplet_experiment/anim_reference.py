@@ -2,14 +2,15 @@
 
 Left top:    the pool to scale, surface exaggerated, both droplets on it.
 Left bottom: waterfall of the surface, one line per Faraday period, droplet paths in bold.
-Right top:   horizontal phase space (x - x_c, v_x averaged over each T_F), last 5 s.
-Right bottom: vertical phase space (z, v_z) of each droplet in the lab frame, last 1 s drawn faintly
-              so the loops pile up into a slowly changing cloud.
+Right top:   horizontal phase space (x - x_c, v_x averaged over each T_F), last 5 s, last 0.5 s bold.
+Right bottom: vertical phase space (z, v_z) of each droplet in the lab frame: the loops of the last 1 s
+              faint, the latest bounce bold, the dot is the droplet now.
 
 One frame per Faraday period at 40 fps, so the video plays in real time.
 Reads data/ref_A_T60.npz (from run_cases.py); the solver is not run here.
   python anim_reference.py            -> out/anim/reference_run.mp4 (+ _final.png)
   python anim_reference.py --test     -> first 10 s only, for a quick look
+  python anim_reference.py --snap 10,30  -> still frames at those times, no video
 """
 import os, sys
 import numpy as np
@@ -37,7 +38,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "common"
 from geometry import rect_bottom, X as XS                     # the solver's own pool and grid
 
 
-def main(test=False):
+def main(test=False, snaps=None):
     plt.rcParams.update({"font.family": "sans-serif", "font.sans-serif": ["Arial", "Helvetica", "DejaVu Sans"],
                          "mathtext.fontset": "custom", "mathtext.rm": "Arial", "mathtext.it": "Arial:italic",
                          "font.size": 12, "axes.labelsize": 13, "axes.linewidth": 0.8})
@@ -58,7 +59,7 @@ def main(test=False):
     fig = plt.figure(figsize=(16, 9), dpi=120)
     outer = fig.add_gridspec(1, 2, width_ratios=[1.9, 1.0], wspace=0.17, top=0.92, bottom=0.08, left=0.06, right=0.985)
     gl = outer[0].subgridspec(2, 1, height_ratios=[1.0, 2.6], hspace=0.10)
-    gr = outer[1].subgridspec(2, 1, hspace=0.45, height_ratios=[1.0, 1.05])
+    gr = outer[1].subgridspec(2, 1, hspace=0.32, height_ratios=[1.0, 1.05])
     gv = gr[1].subgridspec(1, 2, wspace=0.08)
     aT = fig.add_subplot(gl[0]); aW = fig.add_subplot(gl[1], sharex=aT)
     aH = fig.add_subplot(gr[0])
@@ -98,17 +99,16 @@ def main(test=False):
     VWIN = 1.0                                          # seconds of loops shown in the vertical panels
     for k, ax in enumerate(aPs):
         ax.axhline(0, color="0.85", lw=0.7); ax.axvline(0, color="0.85", lw=0.7)
-        ax.set_title(NAMES[k], fontsize=12, color=COLS[k])
         ax.set_xlabel(r"$z - R$ (mm)")
     aPs[0].set_xlim(np.min(zl[sk]) * 10 - 0.15, np.max(zl[sk]) * 10 + 0.15)
     vmax = np.max(np.abs(vl[sk])) * 1.08
     aPs[0].set_ylim(-vmax, vmax)
     aPs[0].set_ylabel(r"$v_z$ (cm/s)")
     aPs[1].tick_params(labelleft=False)
-    fig.text(0.5 * (aPs[0].get_position().x0 + aPs[1].get_position().x1), aPs[0].get_position().y1 + 0.035,
-             f"vertical phase space, lab frame (last {VWIN:g} s)", ha="center", fontsize=12)
-    vlc = [LineCollection([], colors=c, linewidths=0.9, alpha=0.16) for c in COLS]
+    vlc = [LineCollection([], colors=c, linewidths=0.8, alpha=0.2) for c in COLS]     # last 1 s, faint
     for k in range(2): aPs[k].add_collection(vlc[k])
+    vhd = [aPs[k].plot([], [], color=COLS[k], lw=2.2)[0] for k in range(2)]          # latest bounce
+    vdot = [aPs[k].plot([], [], "o", color=COLS[k], ms=8, mec="white", mew=1.0, zorder=5)[0] for k in range(2)]
     nst = int(round(np.mean(np.diff(tt)) ** -1 * TF))      # samples per T_F
 
     # horizontal phase space: x - x_c against v_x averaged over each T_F
@@ -121,7 +121,6 @@ def main(test=False):
     aH.axhline(0, color="0.85", lw=0.7); aH.axvline(0, color="0.85", lw=0.7)
     aH.set_xlabel(r"distance from cavity centre $x - x_c$ (mm)")
     aH.set_ylabel(r"$v_x$ (cm/s)")
-    aH.set_title(r"horizontal phase space (last 5 s; $v_x$ averaged over each $T_F$)", fontsize=12)
     hold = [aH.plot([], [], color=c, lw=0.8, alpha=0.3)[0] for c in COLS]
     hhd = [aH.plot([], [], color=c, lw=2.2)[0] for c in COLS]
     hdot = [aH.plot([], [], "o", color=c, ms=8, mec="white", mew=1.0)[0] for c in COLS]
@@ -148,6 +147,10 @@ def main(test=False):
             j0 = max(0, j - int(VWIN / TF) * nst)
             vlc[k].set_segments([np.column_stack([zl[q:q + nst + 1, k] * 10, vl[q:q + nst + 1, k]])
                                  for q in range(j0, j, nst)])
+            jh = max(0, j - nst)
+            vhd[k].set_data(zl[jh:j + 1, k] * 10, vl[jh:j + 1, k])
+            if j > 0:
+                vdot[k].set_data([zl[j, k] * 10], [vl[j, k]])
             a = np.arange(max(0, i - nht), i + 1); a = a[hk[a]]
             b = np.arange(max(0, i - nhh), i + 1); b = b[hk[b]]
             hold[k].set_data(hx[a, k] * 10, sv[a, k]); hhd[k].set_data(hx[b, k] * 10, sv[b, k])
@@ -156,6 +159,11 @@ def main(test=False):
         tlab.set_text(f"t = {t:5.2f} s   (real time)")
         return []
 
+    if snaps:                                            # still frames only, no video
+        for ts_ in snaps:
+            update(int(np.argmin(np.abs(ts - ts_))))
+            fn = os.path.join(OUT, f"snap_t{ts_:g}.png"); fig.savefig(fn, dpi=120); print("saved", fn)
+        return
     name = "reference_run_test" if test else "reference_run"
     out = os.path.join(OUT, name + ".mp4")
     ani = animation.FuncAnimation(fig, update, frames=n, blit=False)
@@ -165,4 +173,5 @@ def main(test=False):
 
 
 if __name__ == "__main__":
-    main(test="--test" in sys.argv)
+    snaps = [float(v) for v in sys.argv[sys.argv.index("--snap") + 1].split(",")] if "--snap" in sys.argv else None
+    main(test="--test" in sys.argv, snaps=snaps)
