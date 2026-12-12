@@ -1,6 +1,6 @@
 # HQA Solver
 
-[![Two freely bouncing droplets trapped in a three-cavity pool](docs/reference_run.gif)](<link to the full video>)
+[![Two freely bouncing droplets trapped in a three-cavity pool](docs/reference_run.gif)](https://drive.google.com/file/d/1uBPFxA_s6J_rnXzoibZ6EX599Dv2UUQh/view?usp=sharing)
 
 *Two freely bouncing droplets, one in each side cavity, over 60 s of simulation (click for the full video, real time).
 Top left: the pool with the surface exaggerated. Bottom left: the surface once per Faraday period, droplet paths in bold.
